@@ -12,7 +12,7 @@ export function buildSourceKnowledgeDispatch(task: Omit<SourceKnowledgeTask, "sc
     : task.host === "cindy"
       ? `Use the Cindy Ghost knowledge.materials tool with ${JSON.stringify(input)}.`
       : `Use the Codex driver with argv ${JSON.stringify(["knowledge", "materials", "--source-session-key", input.sourceSessionKey, "--source-plan", input.sourcePlan])}.`;
-  return { ...task, schemaVersion: 2, kind: "knowledge.finalize", preferReuse: false,
+  return { ...task, schemaVersion: 2, kind: "knowledge.finalize", preferReuse: task.host === "dsh",
     ...(task.host !== "dsh" ? { leadInstruction: "Start one knowledge writer with the supplied prompt. After accepted handoff, end the lead turn without waiting for the writer." } : {}),
     ...(task.writer?.model ? { model: task.writer.model } : {}),
     ...(task.writer?.reasoningEffort ? { reasoningEffort: task.writer.reasoningEffort } : {}),

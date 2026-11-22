@@ -1,4 +1,4 @@
-﻿# ADR: Source-plan knowledge handoff for DSH, Codex, and Cindy
+# ADR: Source-plan knowledge handoff for DSH, Codex, and Cindy
 
 ## Context
 
@@ -18,6 +18,8 @@ The completed project task record reports implementation and targeted verificati
 For new DSH, Codex, and Cindy finalizer handoffs, dispatch originating session key, complete source-plan path, and project context to the host worker. The worker obtains the complete plan and available ordinary conversation through knowledge.materials, then completes work through an auxiliary non-capturing plan and its governance subplan. Normal plan/subplan terminal transitions are the workflow completion boundary; this new path does not create or require a claim job, claim token, authenticated receipt, or separate knowledge.done registration.
 
 Retain plan and subplan as the agent's work-organization mechanism. The adapter supplies the worker's own session; the originating key is only the material-read target. Keep conversation extraction and its errors with the native host adapter.
+
+**Assignment isolation is not worker non-reuse.** Removing claim/job/lease ceremony does not require a fresh native member for every source plan. DSH retains adapter-owned worker reuse and scheduling; its sole current behavior owner is [DSH knowledge dispatch and finalization](<../features/dsh-knowledge-dispatch-and-finalization.md>). Do not encode its native execution policy or duplicate its lifecycle in this host-neutral ADR. Preserve external behavior regression cases when replacing an old protocol, rather than deleting their invariants with obsolete fixtures.
 
 This decision is scoped to the new source-plan route for DSH/Codex/Cindy. Explicit legacy job APIs are not automatically migrated or replayed; OpenCode's existing job-based route is outside this change. This decision does not assert any installed plugin has loaded the source revision.
 

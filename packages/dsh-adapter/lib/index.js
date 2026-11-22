@@ -372,6 +372,8 @@ export function apply(ctx) {
                         guidanceByAgent.set(agent, rendered);
                 }
                 catch { /* Context is fail-open; old jobs are never automatically resumed. */ }
+                await dispatchSource.observe(agent, workdir, "context", {});
+                await dispatchSource.recover(agent, workdir);
             }
             catch {
                 // fail-open
@@ -415,6 +417,7 @@ export function apply(ctx) {
     });
     // Workers read source history on demand; parent dispatch does not certify materials.
     c.on("dispose", () => {
+        dispatchSource.dispose();
         finalizerAbort.abort();
         for (const [id, session] of sessions)
             release(id, session, "plugin-dispose");
@@ -471,6 +474,15 @@ export function apply(ctx) {
                 const rendered = renderGuidanceSnapshot(context);
                 if (rendered)
                     guidanceByAgent.set(agent, rendered);
+                try {
+                    await dispatchSource.observe(agent, workdir, operation, {}, context);
+                    const delivery = await dispatchSource.recover(agent, workdir);
+                    if (delivery)
+                        context.finalizerDispatch = delivery;
+                }
+                catch (error) {
+                    context.finalizerDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.recover", origin: "dsh" });
+                }
                 return context;
             }
             const key = sessionKey(agent.id, workdir);
@@ -532,6 +544,15 @@ export function apply(ctx) {
             }
             const { consumed, projection, failures } = consumeHostActions(response.hostActions, goals, exec.agent);
             const visible = compactClawOutput(response.output, operation);
+            try {
+                const delivery = await dispatchSource.observe(agent, workdir, operation, input, response.output);
+                if (delivery)
+                    visible.finalizerDispatch = delivery;
+            }
+            catch (error) {
+                // Canonical operation is already committed; recovery failure is an ancillary diagnostic.
+                visible.finalizerDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.observe", origin: "dsh" });
+            }
             if (operation === "knowledge.claim" && response.output?.recovered === true)
                 visible.recovered = true;
             if (consumed.length)

@@ -32,6 +32,7 @@ for (const host of ["codex", "cindy", "dsh"] as const) test(host + " source hand
   const dispatch = closed.knowledgeDispatch;
   assert.equal(dispatch?.schemaVersion, 2);
   assert.ok(dispatch && dispatch.schemaVersion === 2);
+  assert.equal(dispatch.preferReuse, host === "dsh", "only DSH changes its native member reuse policy");
   assert.equal(dispatch.sourceSessionKey, "parent");
   assert.equal(dispatch.sourcePlan, source);
   assert.doesNotMatch(dispatch.prompt, /knowledge[ .](claim|done)|claimToken|authenticated receipt/);

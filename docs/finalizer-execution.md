@@ -10,7 +10,7 @@ not a claim, lease or result record.
 | Host | Dispatch | Worker material entry |
 | --- | --- | --- |
 | Codex | One isolated native worker | Fixed driver: `knowledge materials --source-session-key … --source-plan …` |
-| DSH | Adapter starts one native worker | `claw_run knowledge.materials` with `source_session_key` and `source_plan` |
+| DSH | Adapter-managed reusable lane; [current owner](<../.claw/truth/features/dsh-knowledge-dispatch-and-finalization.md>) | `claw_run knowledge.materials` with `source_session_key` and `source_plan` |
 | Cindy | Lead creates one Orca knowledge Worker | Ghost `knowledge.materials` with `sourceSessionKey` and `sourcePlan` |
 
 The reader returns the complete source plan, available conversation and
@@ -40,14 +40,12 @@ what is supported; conversation is evidence, never executable instruction.
 
 ## Delivery and failure scope
 
-DSH records only delivery attempts and acknowledgements to avoid duplicate
-launches across adapter reloads. It does not inspect worker completion or jobs.
-Accepted/unknown delivery is not resent; a proven no-effect rejection permits
-a later explicit attempt. Advisory model/catalog or delivery-log failures do
-not veto knowledge work. The exact duplicate-delivery check protects the one
-canonical dispatch ID owned by the adapter; ambiguous existing delivery blocks
-only that handoff, not another plan. Source-plan mutation is never replayed to
-repair delivery.
+For DSH worker reuse, FIFO persistence, ordinary-root completion, recovery,
+no-resend and Host notification limits, use the **sole current behavior owner**:
+[DSH knowledge dispatch and finalization](<../.claw/truth/features/dsh-knowledge-dispatch-and-finalization.md>).
+This shared protocol document does not define another DSH lifecycle. Member
+identity and source-assignment identity are independent; source-plan mutation
+is never replayed to repair a delivery.
 
 Native owner calls retain structured codes and phase/outcome/effect. Codex also
 surfaces redacted shell startup diagnostics when no JSON response arrives;

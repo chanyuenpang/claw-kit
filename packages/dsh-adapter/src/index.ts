@@ -398,6 +398,8 @@ export function apply(ctx: unknown): void {
           const rendered = renderGuidanceSnapshot(parsed ?? undefined);
           if (rendered) guidanceByAgent.set(agent, rendered);
         } catch { /* Context is fail-open; old jobs are never automatically resumed. */ }
+        await dispatchSource.observe(agent as { id: string }, workdir, "context", {});
+        await dispatchSource.recover(agent as { id: string }, workdir);
       } catch {
         // fail-open
       }
@@ -443,6 +445,7 @@ export function apply(ctx: unknown): void {
   // Workers read source history on demand; parent dispatch does not certify materials.
 
   c.on("dispose", () => {
+    dispatchSource.dispose();
     finalizerAbort.abort();
     for (const [id, session] of sessions) release(id, session, "plugin-dispose");
   });
@@ -494,6 +497,11 @@ export function apply(ctx: unknown): void {
         if (!context) throw new Error("claw context returned no valid JSON protocol result");
         const rendered = renderGuidanceSnapshot(context);
         if (rendered) guidanceByAgent.set(agent, rendered);
+        try {
+          await dispatchSource.observe(agent as { id: string }, workdir, operation, {}, context);
+          const delivery = await dispatchSource.recover(agent as { id: string }, workdir);
+          if (delivery) context.finalizerDispatch = delivery;
+        } catch (error) { context.finalizerDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.recover", origin: "dsh" }); }
         return context as Record<string, JsonValue>;
       }
       const key = sessionKey(agent.id, workdir);
@@ -554,6 +562,14 @@ export function apply(ctx: unknown): void {
         exec.agent,
       );
       const visible = compactClawOutput(response.output, operation);
+      try {
+        const delivery = await dispatchSource.observe(agent as { id: string }, workdir, operation,
+          input as Record<string, unknown>, response.output);
+        if (delivery) visible.finalizerDispatch = delivery as JsonValue;
+      } catch (error) {
+        // Canonical operation is already committed; recovery failure is an ancillary diagnostic.
+        visible.finalizerDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.observe", origin: "dsh" }) as unknown as JsonValue;
+      }
       if (operation === "knowledge.claim" && response.output?.recovered === true) visible.recovered = true;
       if (consumed.length) visible.goalSync = consumed as unknown as JsonValue;
       if (projection !== undefined) visible.projection = projection.input as unknown as JsonValue;

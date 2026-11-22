@@ -52,6 +52,6 @@
   "scripts": {
     "build": "npm run build -w @veewo/claw-core && node ./scripts/copy-role-preferences.mjs && tsc -p tsconfig.json && node ./scripts/copy-client.mjs",
     "check": "npm run build -w @veewo/claw-core && node ./scripts/copy-role-preferences.mjs --check && tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && npm run build -w @veewo/claw && node --test test/*.test.mjs"
   }
 }

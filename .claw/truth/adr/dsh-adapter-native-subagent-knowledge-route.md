@@ -1,8 +1,8 @@
-﻿# ADR: DSH knowledge finalization preserves the delegate lifecycle
+# ADR: DSH knowledge finalization preserves the delegate lifecycle
 
 <!-- document-state: superseded -->
 
-This historical decision described DSH ready-job/claim/done lifecycle. The new DSH source-plan path is owned by [source-plan handoff ADR](source-plan-knowledge-handoff.md); explicit old jobs retain compatibility semantics. Backend and reusable-role decisions for the old path remain in [delegation ownership](<dsh-delegation-contract-ownership.md>). This decision does not claim live profile activation.
+This historical decision described DSH ready-job/claim/done lifecycle. The **sole current DSH finalizer behavior owner** is [DSH knowledge dispatch and finalization](<../features/dsh-knowledge-dispatch-and-finalization.md>); the [source-plan handoff ADR](source-plan-knowledge-handoff.md) owns only the host-neutral protocol choice. Explicit old jobs retain compatibility semantics. References below to a then-current role, Team, claim or receipt are historical, not current routing instructions. Backend and reusable-role decisions for the old path remain in [delegation ownership](<dsh-delegation-contract-ownership.md>). This decision does not claim live profile activation.
 
 ## Context
 

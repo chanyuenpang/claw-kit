@@ -48,7 +48,8 @@ export type SourceKnowledgeTask = {
   writer?: KnowledgeWriterConfig;
 };
 export type SourceKnowledgeDispatch = SourceKnowledgeTask & {
-  preferReuse: false; prompt: string; leadInstruction?: string;
+  /** Native worker reuse is a host execution policy, independent of source-plan materials. */
+  preferReuse: boolean; prompt: string; leadInstruction?: string;
   model?: string; reasoningEffort?: KnowledgeWriterConfig["reasoningEffort"];
 };
 export type KnowledgeDispatch = KnowledgeDelegateDispatch | SourceKnowledgeDispatch;

@@ -43,9 +43,11 @@ a matching adapter update, not manual Team/native choreography.
 
 ## Knowledge closeout
 
-A terminal source plan returns a handoff that the adapter sends to one native
-worker. Dispatch only starts the work; it does not certify materials or own a
-second completion record. Model/effort preferences are best effort and never
+A terminal source plan returns a handoff to the adapter-managed writer. The
+adapter owns member reuse, FIFO scheduling and recovery; different source plans
+remain independent assignments, not necessarily different native workers.
+Accepted/queued handoff does not certify materials or knowledge edits and does
+not create a second completion protocol. Model/effort preferences are best effort and never
 block on optional metadata.
 
 The worker receives the source session key and full source-plan path. It calls

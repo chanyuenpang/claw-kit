@@ -1,4 +1,4 @@
-﻿# DSH adapter-owned role delegation
+# DSH adapter-owned role delegation
 
 <!-- state: current -->
 ## Current source behavior
@@ -23,7 +23,7 @@ Architecture report completion verifies the assigned actor and exact realpath bo
 
 ## Automatic knowledge finalizer
 
-The main model never starts or retries a writer. New DSH finalizers use the native `subagents` family, dispatched through the same flat `delivery: "caller"` activation as foreground roles. A small Core intent contract defines architect/researcher/finalizer preference meaning, while DSH alone resolves a supported launch recipe and records requested/applied/resolved-or-unknown metadata. Exact preferences may degrade without blocking, but permission/capture/claim failures may not. The adapter uses the [canonical capture boundary](<dsh-knowledge-dispatch-and-finalization.md#current-behavior>), chooses the compatible backend, reserves exact execution and reuses a role when supported. Core remains the sole canonical job/claim/material/terminal owner. Each job gets its own full-ID delegate plan and immutable claim receipt; joint job/delegate completion drives the next job even without another parent turn. Core persists `releasedAt` after verified release so later delegate-file cleanup cannot block an already-released role. The adapter only closes the matching finished delegate, never an unrelated or newer plan. Old one-shot work retains its original execution evidence.
+The sole current owner for automatic finalizer source handoff, reusable worker identity, FIFO scheduling, ordinary completion, delivery recovery and verification is [DSH knowledge dispatch and finalization](<dsh-knowledge-dispatch-and-finalization.md>). This document defines foreground semantic roles only; its receipt/completion API must not be applied to finalizers. Legacy job/claim rules describe historical compatibility, not the new source-plan route. Do not maintain a parallel finalizer lifecycle here.
 
 ## Evidence and limits
 
