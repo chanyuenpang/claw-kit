@@ -37,10 +37,10 @@ DSH 会话
   该恢复不产生模型工具调用、消息、提示词或 Goal/plan mutation；同一 turn 后续 step
   不重复查询。读取有 2 秒预算并随 turn 取消／插件卸载中止，失败静默跳过、不误清理
   或阻断业务。允许宿主清空至恢复完成期间短暂空白，不修改 DSH 本身。
-- 无 turn-stopping 钩子：计划完成后，每份 source-plan handoff 分发一个原生
-  `subagents` writer。worker 通过 `knowledge.materials` 按需读取完整源计划和
-  有上界的普通对话，再以普通、不捕获知识的辅助计划／子计划完成收口；不创建
-  claimable job，不复用 writer lease，也不等待第二份终态。主模型不手工管理 writer。
+- 无 turn-stopping 钩子。自动知识收尾的 worker 复用、FIFO 顺序投递、普通辅助根计划
+  完成、恢复及 Host 通知限制，**只以[DSH finalization Truth](<../../.claw/truth/features/dsh-knowledge-dispatch-and-finalization.md>)
+  为当前行为合同**；本 README 不维护第二套生命周期。材料隔离不要求每份来源计划
+  新建成员，主模型不手工管理或补建 writer。
 - 前台 `delegate.start/result/complete` 是 adapter 本地语义入口，不转发成未知 CLI 命令。
   详见 [委派合同与验证边界](<../../docs/dsh-delegation.md>)。
 
