@@ -1,7 +1,7 @@
 {
   "name": "claw-kit",
   "displayName": "Claw Kit",
-  "version": "0.2.78.1",
+  "version": "0.2.79.0",
   "description": "Thin Antigravity adapter for claw-kit: .claw project planning, workflow recovery, checklist projection, and subagent knowledge closeout.",
   "logo": "assets/icon.png",
   "author": {
