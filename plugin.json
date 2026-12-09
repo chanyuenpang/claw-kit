@@ -1,0 +1,21 @@
+{
+  "name": "claw-kit",
+  "displayName": "Claw Kit",
+  "version": "0.2.79.0",
+  "description": "Thin Antigravity adapter for claw-kit: .claw project planning, workflow recovery, checklist projection, and subagent knowledge closeout.",
+  "logo": "assets/icon.png",
+  "author": {
+    "name": "chanyuenpang",
+    "url": "https://github.com/chanyuenpang"
+  },
+  "homepage": "https://github.com/chanyuenpang/claw-kit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chanyuenpang/claw-kit"
+  },
+  "suggestedPrompts": [
+    "Use using-claw-kit to plan and implement this change",
+    "Check the current claw workflow state and continue the active task",
+    "Search project Truth and ADRs before changing this module"
+  ]
+}

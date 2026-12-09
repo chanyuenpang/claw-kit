@@ -1,0 +1,27 @@
+{
+  "name": "@claw-kit/antigravity-adapter",
+  "version": "0.2.79.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin Antigravity (AGY) adapter for landing the claw-kit .claw workflow inside Antigravity.",
+  "keywords": [
+    "claw",
+    ".claw",
+    "antigravity",
+    "agy",
+    "agent-workflow",
+    "knowledge-capture",
+    "adapter"
+  ],
+  "homepage": "https://github.com/chanyuenpang/claw-kit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chanyuenpang/claw-kit.git",
+    "directory": "packages/antigravity-adapter"
+  },
+  "scripts": {
+    "build": "node -e \"console.log('antigravity-adapter has no build step')\"",
+    "check": "node -e \"const fs=require('node:fs'); JSON.parse(fs.readFileSync('plugin.json','utf8')); JSON.parse(fs.readFileSync('hooks.json','utf8')); console.log('antigravity plugin manifest and hooks config ok')\"",
+    "test": "npm run build -w @veewo/claw-core && npm run build -w @veewo/claw && node --test test/*.test.mjs"
+  }
+}
