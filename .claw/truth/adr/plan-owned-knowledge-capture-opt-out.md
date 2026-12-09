@@ -1,4 +1,4 @@
-# ADR: Plan-owned capture with one automatic project workflow
+﻿# ADR: Plan-owned capture with one automatic project workflow
 
 ## Context
 

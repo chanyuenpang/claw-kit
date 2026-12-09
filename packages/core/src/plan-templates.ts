@@ -275,7 +275,17 @@ function resolveGlobalSkillRoots(): string[] {
   const roots = [
     path.join(homeDir, ".agents", "skills"),
     path.join(homeDir, ".codex", "skills"),
+    path.join(homeDir, ".gemini", "config", "skills"),
   ];
+  const geminiPluginsRoot = path.join(homeDir, ".gemini", "config", "plugins");
+  if (fs.existsSync(geminiPluginsRoot)) {
+    for (const plugin of fs.readdirSync(geminiPluginsRoot, { withFileTypes: true })) {
+      if (!plugin.isDirectory()) {
+        continue;
+      }
+      roots.push(path.join(geminiPluginsRoot, plugin.name, "skills"));
+    }
+  }
   const cacheRoot = path.join(homeDir, ".codex", "plugins", "cache");
   if (fs.existsSync(cacheRoot)) {
     for (const vendor of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
@@ -304,6 +314,15 @@ function resolveGlobalSkillRoots(): string[] {
 function resolveGlobalPackageTemplateDirs(): string[] {
   const homeDir = os.homedir();
   const templateDirs: string[] = [];
+  const geminiPluginsRoot = path.join(homeDir, ".gemini", "config", "plugins");
+  if (fs.existsSync(geminiPluginsRoot)) {
+    for (const plugin of fs.readdirSync(geminiPluginsRoot, { withFileTypes: true })) {
+      if (!plugin.isDirectory()) {
+        continue;
+      }
+      templateDirs.push(path.join(geminiPluginsRoot, plugin.name, "templates"));
+    }
+  }
   const cacheRoot = path.join(homeDir, ".codex", "plugins", "cache");
   if (!fs.existsSync(cacheRoot)) {
     return templateDirs;

@@ -12,7 +12,9 @@ const common = ["planning", "config", "create-claw-skill", "feature-architecture
 const matrix = {
   codex: [...common, "update"],
   dsh: [...common, "update"],
-  opencode: [...common, "update"], standard: common,
+  opencode: [...common, "update"],
+  antigravity: common,
+  standard: common,
   openclaw: common,
 };
 

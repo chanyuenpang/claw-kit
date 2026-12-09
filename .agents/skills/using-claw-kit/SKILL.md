@@ -23,7 +23,7 @@ not make a native-adapter session hostless.
    identified current session host.
 2. Select only its matching complete reference: [DSH](references/hosts/dsh.md),
    [Cindy](references/hosts/cindy.md), [Codex](references/hosts/codex.md),
-   [OpenCode](references/hosts/opencode.md), or [standard hostless](references/hosts/standard.md).
+   [OpenCode](references/hosts/opencode.md), [Antigravity](references/hosts/antigravity.md), or [standard hostless](references/hosts/standard.md).
    Verify the current tool schema supports that route before a mutation. Host
    identity/tool conflicts or missing operations are visible capability errors,
    not reasons to switch platform, forge --host, or try another host's command.

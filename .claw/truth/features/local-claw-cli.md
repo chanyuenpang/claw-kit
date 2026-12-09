@@ -1,4 +1,4 @@
-# Local claw CLI
+﻿# Local claw CLI
 
 <!-- state: current -->
 ## Core facts

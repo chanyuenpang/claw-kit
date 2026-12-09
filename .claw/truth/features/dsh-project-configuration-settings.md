@@ -1,4 +1,4 @@
-# DSH project configuration settings
+﻿# DSH project configuration settings
 
 <!-- state: current -->
 ## Current behavior

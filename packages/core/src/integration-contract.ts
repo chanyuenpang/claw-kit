@@ -2,7 +2,7 @@
  * Closed adapter integration capabilities. Core owns this host-neutral effect
  * contract; adapters own the native implementation of every enabled effect.
  */
-export const INTEGRATION_HOSTS = ["codex", "opencode", "cindy", "dsh", "standard"] as const;
+export const INTEGRATION_HOSTS = ["codex", "opencode", "cindy", "dsh", "antigravity", "standard"] as const;
 export type IntegrationHost = (typeof INTEGRATION_HOSTS)[number];
 
 export type HostIntegrationProfile = {
@@ -27,6 +27,7 @@ const PROFILES: Readonly<Record<IntegrationHost, HostIntegrationProfile>> = {
   opencode: { version: 1, consumesPlanGoalEffects: false, consumesPlanProgress: false, supportsNativeSubagentFinalization: false, registersKnowledgePlanOnCreation: true, tracksKnowledgeFinalization: true, suppressesAgentGoalGuidance: true, usesGoalObjectiveInTaskDetail: false, usesAtomicKnowledgeDispatch: false, supportsClaimTimeReportCapture: false, providesActiveWorkflowRecovery: false, omitsCompactNotes: false },
   cindy: { version: 1, consumesPlanGoalEffects: false, consumesPlanProgress: false, supportsNativeSubagentFinalization: true, registersKnowledgePlanOnCreation: true, tracksKnowledgeFinalization: true, suppressesAgentGoalGuidance: true, usesGoalObjectiveInTaskDetail: true, usesAtomicKnowledgeDispatch: true, supportsClaimTimeReportCapture: true, providesActiveWorkflowRecovery: false, omitsCompactNotes: true },
   dsh: { version: 1, consumesPlanGoalEffects: true, consumesPlanProgress: true, supportsNativeSubagentFinalization: true, registersKnowledgePlanOnCreation: true, tracksKnowledgeFinalization: true, suppressesAgentGoalGuidance: false, usesGoalObjectiveInTaskDetail: true, usesAtomicKnowledgeDispatch: false, supportsClaimTimeReportCapture: true, providesActiveWorkflowRecovery: false, omitsCompactNotes: false },
+  antigravity: { version: 1, consumesPlanGoalEffects: false, consumesPlanProgress: false, supportsNativeSubagentFinalization: true, registersKnowledgePlanOnCreation: true, tracksKnowledgeFinalization: true, suppressesAgentGoalGuidance: true, usesGoalObjectiveInTaskDetail: false, usesAtomicKnowledgeDispatch: false, supportsClaimTimeReportCapture: true, providesActiveWorkflowRecovery: true, omitsCompactNotes: false },
   standard: { version: 1, consumesPlanGoalEffects: false, consumesPlanProgress: false, supportsNativeSubagentFinalization: false, registersKnowledgePlanOnCreation: false, tracksKnowledgeFinalization: false, suppressesAgentGoalGuidance: true, usesGoalObjectiveInTaskDetail: false, usesAtomicKnowledgeDispatch: false, supportsClaimTimeReportCapture: false, providesActiveWorkflowRecovery: false, omitsCompactNotes: false },
 };
 

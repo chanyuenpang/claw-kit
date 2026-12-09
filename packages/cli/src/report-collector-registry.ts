@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 
-export type ReportCollectorHost = "codex" | "dsh" | "cindy";
+export type ReportCollectorHost = "codex" | "dsh" | "cindy" | "antigravity";
 
 /** Adapter-local executable registration. Its output remains opaque to claw-kit. */
 export type ReportCollectorDescriptor = {

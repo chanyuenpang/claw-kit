@@ -1,4 +1,4 @@
-# Platform skill startup gating
+﻿# Platform skill startup gating
 
 <!-- state: current -->
 ## Current behavior

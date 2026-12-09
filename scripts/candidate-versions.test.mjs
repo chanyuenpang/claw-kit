@@ -19,6 +19,7 @@ async function fixture(t) {
   await write("packages/codex-adapter/.codex-plugin/plugin.json", { version: "0.2.43.0" });
   await write("packages/openclaw-adapter/openclaw.plugin.json", { version: "0.2.43.0" });
   await write("packages/cindy-adapter/plugin/ghost.json", { version: "0.2.43.0" });
+  await write("packages/antigravity-adapter/plugin.json", { version: "0.2.43.0" });
   await write("package-lock.json", { version: "0.2.43", packages: { "": { version: "0.2.43" }, "packages/cli": { version: "0.2.43" } } });
   await fs.mkdir(path.join(root, ".agents/skills/using-claw-kit/references/hosts"), { recursive: true });
   await fs.writeFile(path.join(root, ".agents/skills/using-claw-kit/references/hosts/codex.md"), 'const pluginVersion = "0.2.43.0";\n');

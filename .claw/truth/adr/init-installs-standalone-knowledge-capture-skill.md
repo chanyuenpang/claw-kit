@@ -1,4 +1,4 @@
-# ADR: Install standalone knowledge-capture skill with project initialization
+﻿# ADR: Install standalone knowledge-capture skill with project initialization
 
 ## Context
 

@@ -39,7 +39,7 @@ export type KnowledgeFinalizationTask = {
 export type SourceKnowledgeTask = {
   schemaVersion: 2;
   kind: "knowledge.finalize";
-  host: "codex" | "dsh" | "cindy";
+  host: "codex" | "dsh" | "cindy" | "antigravity";
   dispatchId: string;
   sourceSessionKey: string;
   sourcePlan: string;
@@ -54,7 +54,7 @@ export type SourceKnowledgeDispatch = SourceKnowledgeTask & {
 };
 export type KnowledgeDispatch = KnowledgeDelegateDispatch | SourceKnowledgeDispatch;
 export function isSourceKnowledgeHost(host: unknown): host is SourceKnowledgeTask["host"] {
-  return host === "codex" || host === "cindy" || host === "dsh";
+  return host === "codex" || host === "cindy" || host === "dsh" || host === "antigravity";
 }
 
 export type KnowledgeDelegateDispatch = KnowledgeFinalizationTask & {

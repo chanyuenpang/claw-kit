@@ -151,7 +151,7 @@ export type ClawPostCommitEffectV1 = {
 };
 
 export type ClawSourceKnowledgeDispatchV2 = {
-  schemaVersion: 2; kind: "knowledge.finalize"; host: "codex" | "cindy" | "dsh";
+  schemaVersion: 2; kind: "knowledge.finalize"; host: "codex" | "cindy" | "dsh" | "antigravity";
   dispatchId: string; sourceSessionKey: string; sourcePlan: string; sourcePlanTitle: string;
   projectRoot: string; preferReuse: boolean; prompt: string; leadInstruction?: string;
   model?: string; reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh";

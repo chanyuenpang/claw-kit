@@ -11,6 +11,7 @@ export const HOST_RUNTIME_PATHS = {
   dsh: ["package.json", "lib", "cordis.patch.yml", "README.md"],
   opencode: ["package.json", "plugin", "agents", "references", "workflow-guidance.opencode.json", "tsconfig.json"],
   openclaw: ["package.json", "dist", "openclaw.plugin.json"],
+  antigravity: ["package.json", "plugin.json", "hooks.json", "assets", "rules", "scripts", "agents", "README.md"],
   standard: ["package.json", "README.md", "docs"],
 };
 

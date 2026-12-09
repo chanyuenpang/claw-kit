@@ -30,6 +30,14 @@ async function fixture(t, host) {
   } else if (host === "openclaw") {
     await write(sourceRoot, adapter + "dist/index.js", "export const fixture = true;\n");
     await write(sourceRoot, adapter + "openclaw.plugin.json", JSON.stringify({ id: "claw-kit", skills: ["skills"] }));
+  } else if (host === "antigravity") {
+    await write(sourceRoot, adapter + "plugin.json", JSON.stringify({ name: "claw-kit", version: "0.2.41.7", logo: "assets/icon.png" }));
+    await write(sourceRoot, adapter + "hooks.json", JSON.stringify({ "claw-kit": { SessionStart: [{ type: "command", command: "node ./scripts/session-start.mjs" }] } }));
+    await write(sourceRoot, adapter + "assets/icon.png", Buffer.from([137, 80, 78, 71]));
+    await write(sourceRoot, adapter + "rules/AGENTS.md", "# Antigravity Rule\n");
+    await write(sourceRoot, adapter + "scripts/session-start.mjs", "export const fixture = true;\n");
+    await write(sourceRoot, adapter + "agents/claw-knowledge-writer.md", "---\nname: claw-knowledge-writer\n---\n");
+    await write(sourceRoot, adapter + "README.md", "# Antigravity\n");
   } else if (host === "standard") {
     await write(sourceRoot, adapter + "README.md", "# Standard\n");
     await write(sourceRoot, adapter + "docs/entry-contract.md", "# Entry\n");
@@ -38,7 +46,7 @@ async function fixture(t, host) {
   return { sourceRoot, temporary, adapterRoot: path.join(sourceRoot, adapter), outputRoot: path.join(temporary, "artifact") };
 }
 
-for (const host of ["dsh", "openclaw", "standard"]) {
+for (const host of ["dsh", "openclaw", "antigravity", "standard"]) {
   test(host + " stage copies the declared closure and survives source removal", async (t) => {
     const fixtureData = await fixture(t, host);
     const { sourceRoot, outputRoot, temporary } = fixtureData;
@@ -58,6 +66,9 @@ for (const host of ["dsh", "openclaw", "standard"]) {
     await fs.rename(outputRoot, path.join(temporary, "moved-artifact"));
     for (const file of before.skills[0].files) await fs.access(path.join(temporary, "moved-artifact", "skills", "config", file));
     assert.deepEqual(await fs.readFile(path.join(temporary, "moved-artifact", "skills", "config", "assets", "icon.bin")), Buffer.from([0, 255, 1]));
+    if (host === "antigravity") {
+      assert.deepEqual(await fs.readFile(path.join(temporary, "moved-artifact", "assets", "icon.png")), Buffer.from([137, 80, 78, 71]));
+    }
   });
 }
 

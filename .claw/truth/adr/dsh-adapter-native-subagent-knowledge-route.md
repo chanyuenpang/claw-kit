@@ -1,4 +1,4 @@
-# ADR: DSH knowledge finalization preserves the delegate lifecycle
+﻿# ADR: DSH knowledge finalization preserves the delegate lifecycle
 
 <!-- document-state: superseded -->
 

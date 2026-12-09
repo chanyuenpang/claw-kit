@@ -11,9 +11,16 @@ export function buildSourceKnowledgeDispatch(task: Omit<SourceKnowledgeTask, "sc
     ? `Use claw_run knowledge.materials with args ${JSON.stringify({ source_session_key: input.sourceSessionKey, source_plan: input.sourcePlan })}.`
     : task.host === "cindy"
       ? `Use the Cindy Ghost knowledge.materials tool with ${JSON.stringify(input)}.`
-      : `Use the Codex driver with argv ${JSON.stringify(["knowledge", "materials", "--source-session-key", input.sourceSessionKey, "--source-plan", input.sourcePlan])}.`;
-  return { ...task, schemaVersion: 2, kind: "knowledge.finalize", preferReuse: task.host === "dsh",
-    ...(task.host !== "dsh" ? { leadInstruction: "Start one knowledge writer with the supplied prompt. After accepted handoff, end the lead turn without waiting for the writer." } : {}),
+      : task.host === "antigravity"
+        ? `Use the Antigravity adapter CLI bridge (claw-invoke.mjs) with argv ${JSON.stringify(["knowledge", "materials", "--source-session-key", input.sourceSessionKey, "--source-plan", input.sourcePlan])}.`
+        : `Use the Codex driver with argv ${JSON.stringify(["knowledge", "materials", "--source-session-key", input.sourceSessionKey, "--source-plan", input.sourcePlan])}.`;
+  const leadInstruction = task.host === "dsh"
+    ? undefined
+    : task.host === "antigravity"
+      ? "Reuse the session's existing knowledge writer via send_message when one exists (otherwise start one via invoke_subagent) with the supplied prompt. Do not check whether it is busy; after accepted handoff, end the lead turn without waiting for the writer."
+      : "Start one knowledge writer with the supplied prompt. After accepted handoff, end the lead turn without waiting for the writer.";
+  return { ...task, schemaVersion: 2, kind: "knowledge.finalize", preferReuse: task.host === "dsh" || task.host === "antigravity",
+    ...(leadInstruction ? { leadInstruction } : {}),
     ...(task.writer?.model ? { model: task.writer.model } : {}),
     ...(task.writer?.reasoningEffort ? { reasoningEffort: task.writer.reasoningEffort } : {}),
     prompt: [

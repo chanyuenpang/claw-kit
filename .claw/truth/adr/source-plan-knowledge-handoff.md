@@ -1,4 +1,4 @@
-# ADR: Source-plan knowledge handoff for DSH, Codex, and Cindy
+﻿# ADR: Source-plan knowledge handoff for DSH, Codex, and Cindy
 
 ## Context
 

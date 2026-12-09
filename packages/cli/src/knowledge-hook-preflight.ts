@@ -96,7 +96,13 @@ function parseHookPayload(rawInput: string): Record<string, unknown> | null {
 }
 
 function resolveSessionId(payload: Record<string, unknown> | null, env: NodeJS.ProcessEnv): string | null {
-  for (const candidate of [env.CODEX_THREAD_ID, env.CODEX_SESSION_ID, readHookString(payload, "session_id")]) {
+  for (const candidate of [
+    env.CODEX_THREAD_ID,
+    env.CODEX_SESSION_ID,
+    env.ANTIGRAVITY_CONVERSATION_ID,
+    readHookString(payload, "session_id"),
+    readHookString(payload, "conversationId"),
+  ]) {
     if (candidate?.trim()) {
       return candidate.trim();
     }

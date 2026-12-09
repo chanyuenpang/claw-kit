@@ -4,13 +4,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { npmVersionOf } from "./host-plugin-artifacts.mjs";
 
-export const families = ["cli", "codex", "dsh", "opencode", "openclaw", "cindy"];
+export const families = ["cli", "codex", "dsh", "opencode", "openclaw", "cindy", "antigravity"];
 const adapterFiles = {
   codex: ["packages/codex-adapter/package.json", "packages/codex-adapter/.codex-plugin/plugin.json"],
   dsh: ["packages/dsh-adapter/package.json"],
   opencode: ["packages/opencode-adapter/package.json"],
   openclaw: ["packages/openclaw-adapter/package.json", "packages/openclaw-adapter/openclaw.plugin.json"],
   cindy: ["packages/cindy-adapter/package.json", "packages/cindy-adapter/plugin/ghost.json"],
+  antigravity: ["packages/antigravity-adapter/package.json", "packages/antigravity-adapter/plugin.json"],
 };
 const cliFiles = ["package.json", "packages/core/package.json", "packages/cli/package.json"];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");

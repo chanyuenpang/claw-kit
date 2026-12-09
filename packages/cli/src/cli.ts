@@ -1320,7 +1320,7 @@ function runInternalReportCollectorRegister(args: string[]): void {
   const collectorArgs = readRepeatedFlag(args, "--arg");
   assertNoRemainingArgs(args, "internal-report-collector-register");
   if (resolveHostIntegrationProfile(host)?.supportsClaimTimeReportCapture !== true) {
-    throw new ClawError("PROJECT_CONFIG_INVALID", "report collector host must be codex, dsh, or cindy.");
+    throw new ClawError("PROJECT_CONFIG_INVALID", "report collector host must be codex, dsh, cindy, or antigravity.");
   }
   // Registration must not create a partial .claw or target a nested project.
   const projectRoot = resolveProjectContext(requestedRoot).projectRoot;
@@ -3348,6 +3348,7 @@ function resolveOwnerSessionKey(payload?: unknown): string | null {
     process.env.CLAW_SESSION_ID,
     process.env.CODEX_THREAD_ID,
     process.env.CODEX_SESSION_ID,
+    process.env.ANTIGRAVITY_CONVERSATION_ID,
   ];
   for (const candidate of envCandidates) {
     if (typeof candidate === "string" && candidate.trim()) {
@@ -3356,8 +3357,12 @@ function resolveOwnerSessionKey(payload?: unknown): string | null {
   }
 
   const payloadSessionId =
-    payload && typeof payload === "object" && typeof (payload as { session_id?: unknown }).session_id === "string"
-      ? (payload as { session_id: string }).session_id.trim()
+    payload && typeof payload === "object"
+      ? (typeof (payload as { session_id?: unknown }).session_id === "string"
+        ? (payload as { session_id: string }).session_id.trim()
+        : typeof (payload as { conversationId?: unknown }).conversationId === "string"
+          ? (payload as { conversationId: string }).conversationId.trim()
+          : "")
       : "";
   if (payloadSessionId) {
     return payloadSessionId;

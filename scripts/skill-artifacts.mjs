@@ -3,7 +3,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-export const SKILL_HOSTS = ["codex", "dsh", "opencode", "openclaw", "standard"];
+export const SKILL_HOSTS = ["codex", "dsh", "opencode", "openclaw", "antigravity", "standard"];
 export const CANONICAL_SKILL_SOURCES = Object.freeze({
   planning: ".agents/skills/planning",
   config: ".agents/skills/config",

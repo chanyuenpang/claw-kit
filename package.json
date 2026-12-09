@@ -3,6 +3,7 @@
   "version": "0.2.78",
   "private": true,
   "workspaces": [
+    "packages/antigravity-adapter",
     "packages/cli",
     "packages/codex-adapter",
     "packages/core",
@@ -11,13 +12,15 @@
     "packages/opencode-adapter"
   ],
   "scripts": {
-    "build": "npm run check:failure-contracts && npm run build -w @veewo/claw-core && npm run build -w @veewo/claw && npm run build -w @claw-kit/openclaw-adapter && npm run build -w @claw-kit/codex-adapter && npm run build -w @claw-kit/opencode-adapter && npm run build -w @veewo/dsh-claw-kit",
-    "check": "npm run check:failure-contracts && npm run build -w @veewo/claw-core && npm run check -w @veewo/claw && npm run check -w @claw-kit/openclaw-adapter && npm run check -w @claw-kit/codex-adapter && npm run check -w @claw-kit/opencode-adapter && npm run check -w @veewo/dsh-claw-kit && node scripts/truth-encoding-audit.mjs --check",
+    "build": "npm run check:failure-contracts && npm run build -w @veewo/claw-core && npm run build -w @veewo/claw && npm run build -w @claw-kit/antigravity-adapter && npm run build -w @claw-kit/openclaw-adapter && npm run build -w @claw-kit/codex-adapter && npm run build -w @claw-kit/opencode-adapter && npm run build -w @veewo/dsh-claw-kit",
+    "check": "npm run check:failure-contracts && npm run build -w @veewo/claw-core && npm run check -w @veewo/claw && npm run check -w @claw-kit/antigravity-adapter && npm run check -w @claw-kit/openclaw-adapter && npm run check -w @claw-kit/codex-adapter && npm run check -w @claw-kit/opencode-adapter && npm run check -w @veewo/dsh-claw-kit && node scripts/truth-encoding-audit.mjs --check",
+    "export:antigravity-plugin": "node ./scripts/export-antigravity-plugin.mjs",
     "export:codex-plugin": "node ./scripts/export-codex-plugin.mjs",
     "export:codex-marketplace": "node ./scripts/export-codex-marketplace.mjs",
     "export:dsh-plugin": "node ./scripts/export-dsh-plugin.mjs",
     "export:opencode-plugin": "node ./scripts/export-opencode-plugin.mjs",
     "install:local-cli": "powershell -ExecutionPolicy Bypass -File ./scripts/install-cli.ps1",
+    "install:antigravity-plugin": "node ./scripts/install-antigravity-plugin.mjs",
     "install:codex-plugin": "powershell -ExecutionPolicy Bypass -File ./scripts/install-codex-plugin.ps1",
     "install:dsh-plugin": "node ./scripts/install-dsh-plugin.mjs",
     "install:opencode-plugin": "node ./scripts/install-opencode-plugin.mjs",

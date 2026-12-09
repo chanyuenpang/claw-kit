@@ -49,7 +49,7 @@ const TOP_LEVEL_LEAVES = new Set([
   "externalPlanningSkill", "defaultPlanTemplate", "contextPaths", "gitnexus",
 ]);
 const WRITER_LEAVES = new Set(["externalSkills", "model", "reasoningEffort", "datedSectionsToKeep"]);
-const HOSTS = new Set(["codex", "dsh", "cindy", "opencode", "openclaw"]);
+const HOSTS = new Set(["codex", "dsh", "cindy", "opencode", "openclaw", "antigravity"]);
 const MEMORY_LEAVES = new Set(["enabled", "autoUpdate", "externalDocPaths", "embedding"]);
 
 function dropLegacyWriterPolicy(layer: JsonObject): JsonObject {

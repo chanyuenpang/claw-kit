@@ -9,7 +9,7 @@ import { SessionRegistryV2, sessionFocusKey } from "../dist/session-registry-v2.
 import { registerReportCollector } from "../dist/report-collector-registry.js";
 import { readSourceKnowledgeMaterials } from "../dist/knowledge-materials.js";
 
-for (const host of ["codex", "cindy", "dsh"] as const) test(host + " source handoff ends through ordinary plans without knowledge jobs", async t => {
+for (const host of ["codex", "cindy", "dsh", "antigravity"] as const) test(host + " source handoff ends through ordinary plans without knowledge jobs", async t => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "claw-source-writer-"));
   const originalCwd = process.cwd();
   const prior = process.env.CLAW_SESSION_RUNTIME_DIR;
@@ -32,7 +32,11 @@ for (const host of ["codex", "cindy", "dsh"] as const) test(host + " source hand
   const dispatch = closed.knowledgeDispatch;
   assert.equal(dispatch?.schemaVersion, 2);
   assert.ok(dispatch && dispatch.schemaVersion === 2);
-  assert.equal(dispatch.preferReuse, host === "dsh", "only DSH changes its native member reuse policy");
+  assert.equal(dispatch.preferReuse, host === "dsh" || host === "antigravity", "DSH and Antigravity prefer reusing their native knowledge writer");
+  if (host === "antigravity") {
+    assert.match(dispatch.leadInstruction ?? "", /send_message/);
+    assert.match(dispatch.leadInstruction ?? "", /Do not check whether it is busy/i);
+  }
   assert.equal(dispatch.sourceSessionKey, "parent");
   assert.equal(dispatch.sourcePlan, source);
   assert.doesNotMatch(dispatch.prompt, /knowledge[ .](claim|done)|claimToken|authenticated receipt/);

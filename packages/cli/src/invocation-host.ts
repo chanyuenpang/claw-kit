@@ -65,5 +65,6 @@ export function withoutInvocationHost(
   const env = { ...source };
   delete env.CLAW_HOST;
   delete env.CLAW_SESSION_ID;
+  delete env.ANTIGRAVITY_CONVERSATION_ID;
   return env;
 }

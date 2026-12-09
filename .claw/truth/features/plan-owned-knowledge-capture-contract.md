@@ -1,4 +1,4 @@
-# Plan-owned knowledge capture contract
+﻿# Plan-owned knowledge capture contract
 
 <!-- state: current -->
 ## Current behavior

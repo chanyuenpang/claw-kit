@@ -1,0 +1,51 @@
+﻿# Antigravity adapter workflow route
+
+<!-- state: current -->
+## Current behavior
+
+`claw-kit` supports Google Antigravity (App, CLI, and IDE) as an integration host (`host = "antigravity"`) through a thin native plugin package at `packages/antigravity-adapter`.
+
+### Host integration profile and Core/CLI ownership
+
+- `packages/core/src/integration-contract.ts` registers `"antigravity"` in `INTEGRATION_HOSTS` with `supportsNativeSubagentFinalization: true`, `registersKnowledgePlanOnCreation: true`, `tracksKnowledgeFinalization: true`, `suppressesAgentGoalGuidance: true`, `supportsClaimTimeReportCapture: true`, and `providesActiveWorkflowRecovery: true` (`consumesPlanGoalEffects: false`, `consumesPlanProgress: false`).
+- `packages/core/src/knowledge-assignments.ts`, `packages/core/src/knowledge-sidecar.ts`, `packages/core/src/session-contract.ts`, `packages/core/src/project-config.ts`, and `packages/cli/src/report-collector-registry.ts` include `"antigravity"` as a v2 source-plan knowledge handoff host and claim-time report-collector host.
+- `packages/core/src/plan-templates.ts` scans `~/.gemini/config/skills` and `~/.gemini/config/plugins/<plugin>/{skills,templates}` alongside existing global skill/template roots.
+- `packages/cli/src/cli.ts` (`resolveOwnerSessionKey`) accepts `ANTIGRAVITY_CONVERSATION_ID` (and hook payload `conversationId`) as a host-provided session key; `packages/cli/src/invocation-host.ts` (`withoutInvocationHost`) clears `ANTIGRAVITY_CONVERSATION_ID` before spawning detached maintenance workers.
+- `packages/cli/src/knowledge-dispatch.ts` (`buildSourceKnowledgeDispatch`) emits v2 `knowledgeDispatch` for `host = "antigravity"` with `preferReuse: true`, an Antigravity-specific `leadInstruction` directing the lead to reuse the session's existing writer via `send_message` without checking whether it is busy (falling back to `invoke_subagent` when none exists) and end the lead turn without waiting, and prompt instructions targeting the Antigravity adapter CLI bridge (`claw-invoke.mjs`).
+
+### Adapter runtime and packaging
+
+- `packages/antigravity-adapter/plugin.json`, `hooks.json`, `rules/AGENTS.md`, `agents/claw-knowledge-writer.md`, and `skill-inputs.json` form a native Antigravity plugin bundle.
+- `scripts/session-start.mjs` handles `SessionStart` hooks: reads `conversationId`/`cwd`/`workspacePaths` from stdin, runs `claw context --host antigravity` (fail-open if CLI is absent or incompatible), best-effort registers the `antigravity` report collector, and returns `injectSteps` containing `[claw host]\nplatform: antigravity`, `pluginRoot`, `bridge`, `ANTIGRAVITY_ROUTE_BANNER` (including `send_message` writer reuse / `invoke_subagent` fallback), and either the recovered `activeWorkflow` or project startup guidance.
+- `scripts/claw-invoke.mjs` is the adapter-owned `run_command` CLI bridge. It rejects manual `--host` flags, forwards host-injected `ANTIGRAVITY_CONVERSATION_ID` as `CLAW_SESSION_ID`, strips foreign host session variables (`CODEX_THREAD_ID`, `CODEX_SESSION_ID`), resolves Windows npm `claw.cmd` shims to direct `node` execution to avoid `cmd.exe` metacharacter mangling, and ensures the report collector is registered. When a zero-exit `plan done` returns an Antigravity `knowledgeDispatch` whose `sourceSessionKey` matches the trusted parent session, it also best-effort stages the parent's filtered ordinary conversation snapshot into `<projectRoot>/.claw/runtime/antigravity-source-reports/<sha256>.json` (atomically via temp-file rename, without altering CLI stdout, stderr, or exit code).
+- `scripts/report-collector.mjs` and shared `scripts/transcript-capture.mjs` own Antigravity conversation extraction and fallback entirely inside `packages/antigravity-adapter` (without modifying `packages/core`, `packages/cli`, or other host adapters). `findTranscript` resolves readable `transcript_full.jsonl` (falling back to `transcript.jsonl`) under `ANTIGRAVITY_APP_DATA_DIR` or `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/<sessionId>/.system_generated/logs`; `extractConversationJsonl` unwraps `<USER_REQUEST>` user turns and `MODEL` `PLANNER_RESPONSE` assistant turns within the plan interval, retains the nearest preceding user request, and stops at the next `plan.create` receipt for another plan. When cross-session sandbox permissions block direct `brain/<sessionId>` access, `report-collector.mjs` falls back to `readStagedConversationSnapshot` (validating `schemaVersion: 1`, matching `sessionId`, normalized `planPath`, and `endedAt` when present), preserves all structured error codes (`ANTIGRAVITY_SOURCE_REQUEST_INVALID`, `ANTIGRAVITY_SOURCE_SESSION_UNAVAILABLE`, `ANTIGRAVITY_SOURCE_BOUNDARY_UNAVAILABLE`), and writes JSONL to the CLI-supplied staging path.
+- `.agents/skills/using-claw-kit/references/hosts/antigravity.md` defines the Antigravity execution route: `claw-invoke.mjs` via `run_command`, one-way `update_steps` checklist projection, `ask_question` for structured user choices, and `send_message` / `invoke_subagent` dispatch for v2 `knowledgeDispatch`.
+- `scripts/export-antigravity-plugin.mjs` and `scripts/install-antigravity-plugin.mjs` assemble self-contained artifacts through `scripts/host-plugin-artifacts.mjs` and `scripts/skill-artifacts.mjs`. Local installation builds in `os.tmpdir()` before copying into `~/.gemini/config/plugins/claw-kit` to avoid Windows `EPERM` directory-rename races against Antigravity's live plugin watcher; when `fs.rm` hits `EBUSY`/`EPERM` watcher locks after retries, it overwrites in place with `fs.cp` and runs best-effort `pruneStaleEntries`.
+
+### Knowledge closeout and subagent reuse
+
+- Because `.claw` plans in a session are exclusive and sequential, Antigravity knowledge closeout prefers best-effort reuse of the session's existing `claw-knowledge-writer` subagent instead of spawning a new subagent for every completed plan.
+- Across `packages/cli/src/knowledge-dispatch.ts`, `packages/antigravity-adapter/rules/AGENTS.md`, `packages/antigravity-adapter/scripts/session-start.mjs`, `packages/antigravity-adapter/README.md`, and `.agents/skills/using-claw-kit/references/hosts/antigravity.md`, when a terminal plan returns `knowledgeDispatch`:
+  1. If the session already launched a `claw-knowledge-writer` subagent (using its remembered `conversationId`, or locating an active direct `claw-knowledge-writer` via `manage_subagents` with `Action: "list"` after compaction), send the unchanged `knowledgeDispatch.prompt` directly via `send_message` **without checking whether the writer is busy**.
+  2. If no `claw-knowledge-writer` subagent exists in the session yet—or `send_message` fails because the previous subagent is unavailable—launch one isolated subagent via `invoke_subagent` (`TypeName: "claw-knowledge-writer"`, or `"self"` if unavailable).
+  3. After `send_message` or `invoke_subagent` confirms handoff, end the lead response without waiting or polling.
+- Per-assignment isolation is owned by `packages/antigravity-adapter/agents/claw-knowledge-writer.md` and `.agents/skills/using-claw-kit/references/hosts/antigravity.md`: the writer runs in its own `ANTIGRAVITY_CONVERSATION_ID`, treats every incoming handoff message as a new independent source-plan assignment, finishes any still-active earlier auxiliary plan before starting the next assignment, and never reuses an earlier assignment's materials, template, auxiliary plan, or outcome.
+
+### Verification evidence
+
+- Automated checks verified `npm run check:skill-sources`, `npm run build`, Core/CLI host and source-knowledge regression tests (including `packages/cli/test/source-knowledge.test.ts` asserting `preferReuse: true` and Antigravity `leadInstruction`, 8/8 in the reuse pass; 13/13 in the initial integration pass), and Antigravity adapter plus artifact tests (`packages/antigravity-adapter/test/report-collector.test.mjs` and `session-start-and-bridge.test.mjs` covering sequential multi-plan reuse in one `writerSession` and sandboxed subagent fallback to parent-staged snapshots when direct `brain/<parentId>` access is unavailable, 6/6 in the snapshot-staging pass; 5/5 in the reuse pass; 20/20 with artifact tests in the initial pass).
+- Local installation into `~/.gemini/config/plugins/claw-kit` was hot-discovered by Antigravity Language Server (`GetAllPlugins` reported `hooks: true`, 7 skills, `rules/AGENTS.md`, and `claw-knowledge-writer`); the reuse pass updated the installer to tolerate Windows `EBUSY` watcher locks, and the snapshot-staging pass exported `dist/antigravity-plugin` (including `scripts/transcript-capture.mjs`) and reinstalled `0.2.78.1` locally.
+- A live Antigravity subagent smoke verified `SessionStart` injection, `claw-knowledge-writer` availability, full temporary-project workflow execution through `claw-invoke.mjs` (`plan.done` v2 `knowledgeDispatch` and `knowledge.materials` with `conversationStatus: "available"`), and UTF-8 collection of real `transcript_full.jsonl` turns. Global PATH `claw` (`0.2.78`) was not modified automatically; live hook recovery against the new host requires updating the global CLI separately.
+
+<!-- state: history -->
+## Evolution history
+
+<!-- dated: 2026-12-08 -->
+### Direct-only transcript reads before parent-side snapshot staging
+
+Earlier Antigravity report collection read `brain/<sessionId>/.system_generated/logs/transcript_full.jsonl` solely from the `claw-knowledge-writer` worker process, which returned `ANTIGRAVITY_SOURCE_SESSION_UNAVAILABLE` when Antigravity's subagent sandbox blocked cross-session access to the parent session's brain logs. Best-effort parent-side staging into `.claw/runtime/antigravity-source-reports/` keeps conversation delivery working inside the shared workspace while confining the mechanism to `packages/antigravity-adapter`.
+
+<!-- dated: 2026-12-07 -->
+### Single-use invoke_subagent dispatch before send_message reuse
+
+The initial Antigravity adapter route emitted `preferReuse: false` with the generic start-one-writer `leadInstruction` and instructed the lead to call `invoke_subagent` for every completed plan. Switching to best-effort `send_message` reuse without busy checks avoids redundant writer startups across sequential `.claw` plans while preserving per-assignment isolation inside `claw-knowledge-writer`.

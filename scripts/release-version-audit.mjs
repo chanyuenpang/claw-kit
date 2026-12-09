@@ -13,6 +13,7 @@ const manifests = {
   cindy: ["packages/cindy-adapter/package.json", "packages/cindy-adapter/plugin/ghost.json"],
   openclaw: ["packages/openclaw-adapter/package.json", "packages/openclaw-adapter/openclaw.plugin.json"],
   opencode: ["packages/opencode-adapter/package.json"],
+  antigravity: ["packages/antigravity-adapter/package.json", "packages/antigravity-adapter/plugin.json"],
 };
 
 // A read-only release worksheet, not publication permission or a remote-availability gate.
