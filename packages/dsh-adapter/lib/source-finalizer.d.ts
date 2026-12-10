@@ -24,7 +24,8 @@ export declare function createSourceFinalizerDispatcher(input: {
     selectModel(agent: ModelSelectionAgent, task: SourceDispatch): Promise<RoleSelection | undefined>;
 }): {
     (agent: Actor, workdir: string, task: SourceDispatch): Promise<Record<string, unknown>>;
-    observe(actor: Actor, workdir: string, operation: string, args: Record<string, unknown>, output?: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
+    templateForCreate(actor: Actor, workdir: string): Promise<string | undefined> | undefined;
+    observe(actor: Actor, workdir: string, operation: string, args: Record<string, unknown>, output?: Record<string, unknown>): Promise<Record<string, unknown> | undefined> | undefined;
     recover(actor: Actor, workdir: string): Promise<Record<string, unknown> | undefined>;
     dispose(): void;
 };

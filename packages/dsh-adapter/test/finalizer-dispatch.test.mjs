@@ -74,7 +74,7 @@ async function completeRoot(dispatch, f, id, task = f.task) {
   const actor = { id, session: { header: { parentSession: f.agent.id } } };
   const template = path.join(f.root, task.dispatchId + "-template.json");
   const plan = path.join(f.root, task.dispatchId + "-auxiliary.json");
-  await dispatch.observe(actor, f.root, "knowledge.materials", { sourcePlan: task.sourcePlan }, { templatePath: template });
+  await dispatch.observe(actor, f.root, "knowledge.materials", { sourcePlan: task.sourcePlan, sourceSessionKey: task.sourceSessionKey }, { templatePath: template });
   fs.writeFileSync(plan, JSON.stringify({ status: "process.active" }));
   await dispatch.observe(actor, f.root, "plan.create", { templateFile: template }, { planPath: plan });
   fs.writeFileSync(plan, JSON.stringify({ status: "end.completed" }));

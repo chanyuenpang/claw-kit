@@ -1,4 +1,4 @@
-﻿# DSH knowledge dispatch and finalization
+# DSH knowledge dispatch and finalization
 
 <!-- state: current -->
 ## Current behavior — sole DSH finalizer owner
@@ -15,7 +15,7 @@ Initial admission uses flat `startActivation` with explicit `cwd`, `delivery: ca
 
 ### FIFO and ordinary completion
 
-The adapter persists handoffs before promising queued acceptance, returns `delivery: queued` when the lane is occupied, and sends the next item only after the preceding **ordinary auxiliary root** has actually ended or been explicitly canceled. It observes successful real `claw_run` responses: `knowledge.materials` supplies this assignment's template path; creation with that template associates its auxiliary root. Core's canonical root status is the completion authority. Child-plan completion, parent/child focus transfer (`end.leave` with `switch_to_new_plan`), Host idle and activation.result settlement are **not** assignment completion.
+The adapter persists handoffs before promising queued acceptance, returns `delivery: queued` when the lane is occupied, and sends the next item only after the preceding **ordinary auxiliary root** has actually ended or been explicitly canceled. `knowledge.materials` returns a ready-to-run `planCreate` call with the exact `template_file`. When the assigned, admitted worker has read this assignment's materials and explicitly requests a non-capturing root but omits a template, the adapter supplies that template before the single ordinary Core call. The successful creation with that template binds the first auxiliary root; explicit unrelated templates and ordinary caller operations are unchanged. Core's canonical root status is the completion authority. Child-plan completion, parent/child focus transfer (`end.leave` with `switch_to_new_plan`), Host idle and activation.result settlement are **not** assignment completion.
 
 This is a small adapter-owned delivery FIFO, not a second knowledge job/claim/result protocol. No writer-facing token, claim, extra completion call, lease/TTL or job-plus-delegate dual-terminal wait is introduced. The adapter can wake the next item from the worker's own ordinary terminal operation without another parent turn. An unfinished root remains unfinished; it is not called successful to free the lane. Explicit cancellation advances the lane without implying successful knowledge edits.
 
@@ -28,6 +28,8 @@ Initial `delivery: caller` keeps that activation's result adapter-owned. Current
 Same-dispatch deduplication and cross-plan worker reuse are different invariants. Delivery records live under `.claw/runtime/finalizer-deliveries/<parent-workspace-hash>/`; they contain source handoffs, FIFO order, actual member/message IDs, template/root associations, scheduling release observations and structured failures. They are not a member roster or canonical knowledge results. Old flat delivery receipts stay read-only for duplicate suppression; legacy jobs are not automatically replayed, migrated or rewritten.
 
 Before a native mutation, acquire the current owner method, persist attempted, then call exactly once without another metadata/catalog/model gate. Accepted/attempted/unknown deliveries are never automatically resent. Only a proven no-effect rejection permits an explicit later attempt. Missing acknowledgement remains unknown for that exact lane/member; another parent/workspace is unaffected. Queue persistence failure is returned as a structured enqueue rejection before a native send, not falsely reported as durable queued acceptance. A later advancement/read failure retains an already queued handoff and reports a diagnostic. Post-commit scheduling errors do not undo or turn the successful ordinary plan operation into a failed domain mutation.
+
+For an accepted blocking head with a native message receipt and a missing root binding or file, DSH can recover the exact past completion from the worker's original PTC tool events: the accepted message, matching source materials, one ordinary auxiliary root creation, and that root's successful Core `plan.done` receipt. A readable nonterminal root overrides historical evidence. Incomplete or ambiguous evidence stays queued with a blocker diagnostic; the adapter does not skip queued sources whose materials are missing, resend the head, or manufacture a successful result.
 
 ### Materials and results
 

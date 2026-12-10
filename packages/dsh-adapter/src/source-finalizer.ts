@@ -5,6 +5,7 @@ import { serializeFailure } from "../lib/errors.js";
 import { nativeActivationSpec, nativeChildName, type NativeActivation, type NativeActivationSpec } from "./native-start.js";
 import type { ModelSelectionAgent } from "./model-selection.js";
 import { reuseExistingRoleSelection, type RoleSelection } from "../lib/role-preferences.js";
+import { recoverFinalizerRoot, samePath, type FinalizerHistory } from "./source-finalizer-history.js";
 
 export type SourceDispatch = {
   schemaVersion?: number; dispatchId?: string; sourceSessionKey?: string; sourcePlan?: string;
@@ -33,7 +34,6 @@ const canonical = (value: string) => {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 };
 const normalized = (value: string) => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
-const samePath = (a: string, b: string) => normalized(a) === normalized(b);
 const directory = (root: string) => path.join(root, ".claw", "runtime", "finalizer-deliveries");
 const laneDirectory = (root: string, parentId: string, workdir: string) => path.join(directory(root), hash(parentId + "\0" + workdir));
 const entryPath = (entry: Entry) => path.join(laneDirectory(entry.projectRoot, entry.parentId, entry.workdir), hash(entry.parentId + "\0" + entry.dispatchId) + ".json");
@@ -80,14 +80,22 @@ export function createSourceFinalizerDispatcher(input: {
       if (path.dirname(current) === current) return undefined;
     }
   };
-  const terminal = (entry: Entry): boolean => {
-    if (entry.released) return true;
-    if (!entry.auxiliaryPlanPath) return false;
-    // The known canonical root is the sole completion owner. Missing/unreadable
-    // is unresolved, never inferred success from Host idle or activation.result.
-    const plan = JSON.parse(fs.readFileSync(entry.auxiliaryPlanPath, "utf8"));
+  const terminal = (planPath: string): boolean | undefined => {
+    let plan;
+    try { plan = JSON.parse(fs.readFileSync(planPath, "utf8")); }
+    catch (error: any) { if (error?.code === "ENOENT") return; throw error; }
     return typeof plan.status === "string" && plan.status.startsWith("end.")
       && !(plan.status === "end.leave" && plan.leaveReason === "switch_to_new_plan");
+  };
+  const recoverRoot = async (entry: Entry): Promise<string | undefined> => {
+    const { runId, messageId, task } = entry;
+    // No history-based inference for unknown sends, old flat receipts, or backends
+    // without the exact native message receipt. The sender is never called here.
+    if (entry.delivery !== "accepted" || !runId || !messageId || !task.sourceSessionKey || !task.sourcePlan) return;
+    const query = input.getService("sessionQuery") as { readSession?(id: string): Promise<FinalizerHistory> } | undefined;
+    if (!query?.readSession) return;
+    const snapshot = await query.readSession(runId);
+    return recoverFinalizerRoot(snapshot, { ...entry, runId, messageId, sourceSessionKey: task.sourceSessionKey, sourcePlan: task.sourcePlan });
   };
   const view = (entry: Entry): Record<string, unknown> => ({
     ok: ["accepted", "queued"].includes(entry.delivery), delivery: entry.delivery,
@@ -125,6 +133,7 @@ export function createSourceFinalizerDispatcher(input: {
       if (selection) entry.modelSelection = memberId ? reuseExistingRoleSelection(selection) : selection;
       const prompt = [{ type: "text", text: [
         "This is a new, independent source-plan assignment. Re-read its materials; never reuse an earlier assignment's evidence, template, plan or result.",
+        "After knowledge.materials succeeds, use the returned planCreate call (including args.template_file and knowledge_capture: false) to create its ordinary auxiliary root, then follow ordinary plan guidance through root completion.",
         entry.task.prompt ?? "",
       ].join("\n") }];
       const service = input.getService("subagents") as Native | undefined;
@@ -175,15 +184,25 @@ export function createSourceFinalizerDispatcher(input: {
       return view(entry);
     }
   };
-  const advance = async (parent: Actor, root: string, workdir: string) => {
+  const advance = async (parent: Actor, root: string, workdir: string): Promise<Record<string, unknown> | undefined> => {
     if (disposed) return;
     const rows = load(root, parent.id, workdir).sort((a, b) => a.ordinal - b.ordinal);
+    const next = rows.find(row => row.delivery === "queued");
     for (const row of rows.filter(row => ["accepted", "attempted", "unknown"].includes(row.delivery) && !row.released)) {
-      if (!terminal(row)) return;
+      const status = row.auxiliaryPlanPath ? terminal(row.auxiliaryPlanPath) : undefined;
+      if (status === false || (!next && status !== true)) return;
+      if (status !== true) {
+        const waiting = { ...view(next!), diagnostic: { code: "FINALIZER_RECOVERY_UNPROVEN",
+          operation: "finalizer.recover", dispatchId: row.dispatchId, ordinal: row.ordinal } };
+        let recovered;
+        try { recovered = await recoverRoot(row); }
+        catch (error) { return { ...waiting, diagnostic: { ...failure(error, "finalizer.recover", true), dispatchId: row.dispatchId, ordinal: row.ordinal } }; }
+        if (!recovered || terminal(recovered) === false || disposed) return waiting;
+        row.auxiliaryPlanPath = recovered;
+      }
       row.released = true;
       persist(row);
     }
-    const next = rows.find(row => row.delivery === "queued");
     if (next) return deliver(parent, next, rows.filter(row => row.released));
   };
   const dispatch = async (agent: Actor, workdir: string, task: SourceDispatch): Promise<Record<string, unknown>> => {
@@ -204,9 +223,9 @@ export function createSourceFinalizerDispatcher(input: {
         if (old && old.delivery !== "rejected") {
           if (old.schemaVersion === 2) {
             recorded = old;
-            await advance(agent, root, cwd);
+            const advanced = await advance(agent, root, cwd);
             const current = records.get(normalized(filename)) ?? old;
-            return { ...view(current), deduplicated: true };
+            return { ...view(current), ...(current.delivery === "queued" && advanced?.diagnostic ? { diagnostic: advanced.diagnostic } : {}), deduplicated: true };
           }
           return { ok: old.delivery === "accepted", delivery: old.delivery ?? "unknown", deduplicated: true, ...(old.runId ? { runId: old.runId } : {}) };
         }
@@ -215,42 +234,56 @@ export function createSourceFinalizerDispatcher(input: {
           ordinal: old?.ordinal ?? rows.reduce((maximum, row) => Math.max(maximum, row.ordinal), 0) + 1, delivery: "queued" };
         persist(entry); // Actual enqueue, not a capability/preflight write probe.
         recorded = entry;
-        await advance(agent, root, cwd);
-        return view(records.get(normalized(filename)) ?? entry);
+        const advanced = await advance(agent, root, cwd);
+        const current = records.get(normalized(filename)) ?? entry;
+        return { ...view(current), ...(current.delivery === "queued" && advanced?.diagnostic ? { diagnostic: advanced.diagnostic } : {}) };
       } catch (error) {
         if (recorded) return { ...view(records.get(normalized(entryPath(recorded))) ?? recorded), diagnostic: failure(error, "finalizer.advance", true) };
         return { ok: false, delivery: "rejected", ...failure(error, "finalizer.enqueue", true) };
       }
     });
   };
-  /** Observe successful real claw operations. No worker-facing completion API. */
-  dispatch.observe = async (actor: Actor, workdir: string, operation: string, args: Record<string, unknown>, output: Record<string, unknown> = {}) => {
-    const root = rootAt(workdir);
-    if (!root) return;
+  const workerEntry = <T>(actor: Actor, workdir: string, action: (entry: Entry, root: string) => Promise<T>) => {
     const parentId = actor.session?.header?.parentSession ?? [...records.values()].find(row => row.runId === actor.id)?.parentId;
     if (!parentId) return;
+    const root = rootAt(workdir);
+    if (!root) return;
     const cwd = canonical(workdir);
     return serialize(scope(parentId, cwd), async () => {
       const current = load(root, parentId, cwd).find(row => row.runId === actor.id && !row.released && ["accepted", "attempted", "unknown"].includes(row.delivery));
-      if (!current) return;
-      if (operation === "knowledge.materials" && typeof args.sourcePlan === "string" && current.task.sourcePlan
-        && samePath(args.sourcePlan, current.task.sourcePlan) && typeof output.templatePath === "string") {
+      if (current) return action(current, root);
+    });
+  };
+  // Resolve the omitted template before the single ordinary owner call. This
+  // is assignment-scoped guidance, not a new create or completion protocol.
+  dispatch.templateForCreate = (actor: Actor, workdir: string) => workerEntry(actor, workdir, async current =>
+    current.delivery === "accepted" && !current.auxiliaryPlanPath ? current.templatePath : undefined);
+  /** Observe successful real claw operations. No worker-facing completion API. */
+  dispatch.observe = (actor: Actor, workdir: string, operation: string, args: Record<string, unknown>, output: Record<string, unknown> = {}) =>
+    workerEntry(actor, workdir, async (current, root) => {
+      if (operation === "knowledge.materials" && !current.auxiliaryPlanPath && typeof args.sourcePlan === "string" && current.task.sourcePlan
+        && args.sourceSessionKey === current.task.sourceSessionKey && samePath(args.sourcePlan, current.task.sourcePlan)
+        && typeof output.templatePath === "string") {
         current.templatePath = output.templatePath;
         persist(current);
       }
-      if (operation === "plan.create" && current.templatePath && typeof args.templateFile === "string"
+      if (operation === "plan.create" && !current.auxiliaryPlanPath && current.templatePath && typeof args.templateFile === "string"
         && samePath(current.templatePath, args.templateFile) && typeof output.planPath === "string") {
         current.auxiliaryPlanPath = output.planPath;
         persist(current);
       }
-      if (!current.auxiliaryPlanPath || !terminal(current)) return;
+      const planPath = current.auxiliaryPlanPath;
+      if (!planPath) return;
+      const status = terminal(planPath);
+      const completed = status === undefined && operation === "plan.done" && output.planStatus === "end.completed"
+        && typeof output.planPath === "string" && samePath(output.planPath, planPath);
+      if (!status && !completed) return;
       current.released = true;
       persist(current);
       const parent = (input.getService("agents") as { get?(id: string): Actor | undefined } | undefined)?.get?.(current.parentId)
         ?? parents.get(scope(current.parentId, current.workdir));
       if (parent) return advance(parent, root, current.workdir);
     });
-  };
   dispatch.recover = async (actor: Actor, workdir: string) => {
     const root = rootAt(workdir);
     if (!root) return;

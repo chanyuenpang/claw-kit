@@ -453,7 +453,7 @@ export function apply(ctx: unknown): void {
   tools.register({
     name: "claw_run",
     description: [
-      "Run one claw-kit workflow operation in the current session through the claw session daemon. Operation names use dot form: context, plan.create, plan.start, plan.wait, plan.resume, plan.edit, plan.done, plan.show, task.add, task.edit, task.remove, task.done, subplan.create, knowledge.materials, search, search.index.refresh. `search.index.refresh` takes no arguments and refreshes only the calling session's project vector index. `context` restores the current host-scoped startup snapshot with no arguments. Other arguments use canonical snake_case: plan.create takes title, goal, knowledge_capture (optional boolean, defaults to the template setting or true; false disables knowledge accumulation); project setup is automatic and scope is not accepted; plan.start takes goal, requirements, questions, acceptance, rules, key_decisions, references, and add_tasks; plan.edit accepts the same plan fields plus summary, removal fields, retrospective fields, status, or an ordered canonical operations array; plan.resume takes optional plan_id; plan.done takes retrospective (nonempty summary string, not an object; optional when the plan has knowledge_capture=false), key_decisions, what_worked, issues, and follow_ups (separate string arrays); task.add takes title/detail or tasks; task.done takes id/choice or tasks; task.remove takes id or tasks to delete task items; knowledge.materials takes source_session_key and source_plan to read source evidence and generate ordinary writer templates; it does not claim work or register a completion. References are arrays of {path, why}.",
+      "Run one claw-kit workflow operation in the current session through the claw session daemon. Operation names use dot form: context, plan.create, plan.start, plan.wait, plan.resume, plan.edit, plan.done, plan.show, task.add, task.edit, task.remove, task.done, subplan.create, knowledge.materials, search, search.index.refresh. `search.index.refresh` takes no arguments and refreshes only the calling session's project vector index. `context` restores the current host-scoped startup snapshot with no arguments. Other arguments use canonical snake_case: plan.create takes title, goal, optional template_file (use the exact returned writer template path for finalization), and knowledge_capture (optional boolean, defaults to the template setting or true; false disables knowledge accumulation); project setup is automatic and scope is not accepted; plan.start takes goal, requirements, questions, acceptance, rules, key_decisions, references, and add_tasks; plan.edit accepts the same plan fields plus summary, removal fields, retrospective fields, status, or an ordered canonical operations array; plan.resume takes optional plan_id; plan.done takes retrospective (nonempty summary string, not an object; optional when the plan has knowledge_capture=false), key_decisions, what_worked, issues, and follow_ups (separate string arrays); task.add takes title/detail or tasks; task.done takes id/choice or tasks; task.remove takes id or tasks to delete task items; knowledge.materials takes source_session_key and source_plan to read source evidence and generate ordinary writer templates; it does not claim work or register a completion. References are arrays of {path, why}.",
       "Semantic role work: delegate.start takes role (researcher or feature-architect), brief, and optional output (auto/reply/report); delegate.result takes assignment_id and optional wait_ms; assigned workers use delegate.complete with assignment_id, status (completed/failed), result or error, and optional document_path. The adapter starts roles on the subagents provider, reuses a continuable member, queues and recovers assignments, and validates report registration. Do not manage underlying backend handles. Researcher never writes reports; architecture auto writes only when an active task exists.",
       "The adapter forges session identity and workspace from the calling agent — never pass session, host, or workdir arguments. Unsupported arguments for mapped operations fail immediately instead of being silently dropped. It auto-consumes CLI hostActions: plan progress projection and native DSH goal sync happen inside the tool, so do not call goal tools for claw plans. The result is a compact guidance snapshot; follow it as the only next-step contract.",
     ].join(" "),
@@ -490,7 +490,18 @@ export function apply(ctx: unknown): void {
       if (operation === "delegate.start") return foreground.start(agent as DelegationActor, workdir, exec.callId ?? "", args.args ?? {});
       if (operation === "delegate.result") return foreground.result(agent as DelegationActor, workdir, args.args ?? {}, exec.signal);
       if (operation === "delegate.complete") return foreground.complete(agent as DelegationActor, workdir, args.args ?? {});
-      const input = daemonInput(operation, (args.args ?? {}) as Record<string, unknown>);
+      const commandArgs = args.args ?? {};
+      let input = daemonInput(operation, commandArgs);
+      let templateDiagnostic: ReturnType<typeof serializeFailure> | undefined;
+      if (operation === "plan.create" && commandArgs.knowledge_capture === false
+        && !["template", "template_name", "template_file"].some(key => Object.hasOwn(commandArgs, key))) {
+        try {
+          const templateFile = await dispatchSource.templateForCreate(agent as { id: string }, workdir);
+          if (templateFile) input = { ...(input as Record<string, unknown>), templateFile };
+        } catch (error) {
+          templateDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.template", origin: "dsh" });
+        }
+      }
       if (operation === "context") {
         const { text } = await runOneOff(["context", "--host", "dsh"], workdir, agent.id);
         const context = parseProtocol(text);
@@ -544,6 +555,10 @@ export function apply(ctx: unknown): void {
       }
       if (operation === "knowledge.materials" && response.output) {
         const material = response.output;
+        const sourceTitle = (material.sourcePlan as { title?: string } | undefined)?.title;
+        const createHint = typeof material.templatePath === "string" ? { planCreate: { operation: "plan.create", args: {
+          title: sourceTitle ? `Knowledge: ${sourceTitle}` : "Knowledge maintenance", template_file: material.templatePath, knowledge_capture: false,
+        } } } : {};
         try {
           const source = input as { sourceSessionKey: string };
           const history = await readParentSessionEvents(source.sourceSessionKey, "DSH_REPORT_HISTORY_UNAVAILABLE", "DSH_REPORT_HOST_UNAVAILABLE");
@@ -551,9 +566,9 @@ export function apply(ctx: unknown): void {
             material.startedAt ? Date.parse(String(material.startedAt)) : undefined,
             material.endedAt ? Date.parse(String(material.endedAt)) : undefined);
           fs.writeFileSync(String(material.reportPath), rows.map(row => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : ""), "utf8");
-          response.output = { ...material, conversationStatus: "available", messageCount: rows.length };
+          response.output = { ...material, ...createHint, conversationStatus: "available", messageCount: rows.length };
         } catch (error) {
-          response.output = { ...material, conversationStatus: "unavailable", diagnostic: serializeFailure(error, { fallbackCode: "DSH_REPORT_HISTORY_UNAVAILABLE", operation: "knowledge.materials", origin: "dsh" }) };
+          response.output = { ...material, ...createHint, conversationStatus: "unavailable", diagnostic: serializeFailure(error, { fallbackCode: "DSH_REPORT_HISTORY_UNAVAILABLE", operation: "knowledge.materials", origin: "dsh" }) };
         }
       }
       const { consumed, projection, failures } = consumeHostActions(
@@ -570,6 +585,7 @@ export function apply(ctx: unknown): void {
         // Canonical operation is already committed; recovery failure is an ancillary diagnostic.
         visible.finalizerDiagnostic = serializeFailure(error, { fallbackCode: "FINALIZER_RECOVERY_FAILED", operation: "finalizer.observe", origin: "dsh" }) as unknown as JsonValue;
       }
+      if (templateDiagnostic) visible.finalizerDiagnostic ??= templateDiagnostic as unknown as JsonValue;
       if (operation === "knowledge.claim" && response.output?.recovered === true) visible.recovered = true;
       if (consumed.length) visible.goalSync = consumed as unknown as JsonValue;
       if (projection !== undefined) visible.projection = projection.input as unknown as JsonValue;

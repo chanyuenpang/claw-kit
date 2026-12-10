@@ -9,6 +9,7 @@ import { initProject, listKnowledgeFinalizationJobs, resolveProjectContext } fro
 import { ClawCommandService } from "../../cli/dist/command-service.js";
 import { SessionRegistryV2, sessionFocusKey } from "../../cli/dist/session-registry-v2.js";
 import { apply } from "../lib/index.js";
+import { compactClawOutput } from "../lib/host-actions.js";
 
 // Actual adapter tool -> actual CLI/Core plan/material owners. Only the Host
 // transport and subagent service are fixtures, using the real rc.2+ catalog shape.
@@ -18,7 +19,11 @@ function fixture(t) {
   process.env.CLAW_SESSION_RUNTIME_DIR = path.join(root, "sessions");
   initProject({ cwd: root, planning: false });
   const registry = new SessionRegistryV2(), service = new ClawCommandService(registry, () => {});
-  const calls = [], children = [], messages = [], actors = new Map(), disposers = [];
+  const calls = [], children = [], messages = [], actors = new Map(), histories = new Map(), disposers = [];
+  const callOwner = async (id, request) => {
+    const opened = await registry.open(id, root, { kind: "adapter", host: "dsh" });
+    return service.execute({ cwd: root, agentSessionId: id, host: "dsh", sessionKey: sessionFocusKey(opened.identity), mode: "session" }, request);
+  };
   let tool, starts = 0, disposals = 0;
   const parent = { id: "parent", session: { header: { cwd: root }, append() {} } };
   actors.set(parent.id, parent);
@@ -33,9 +38,10 @@ function fixture(t) {
       const id = spec.childId ?? randomUUID();
       children.push({ kind: "child", id, label: spec.label, mode: "continuable", parentId: parent.id, depth: 1, activity: "inactive", hasChildren: false });
       actors.set(id, { id, session: { header: { cwd: root, parentSession: parent.id }, append() {} } });
-      messages.push({ id, text: spec.prompt[0].text });
+      const messageId = randomUUID();
+      messages.push({ id, messageId, text: spec.prompt[0].text });
       // Host result/liveness is deliberately not completion proof for a plan.
-      return { childId: id, name: spec.name, messageId: randomUUID(), result: Promise.resolve({ stopReason: "completed" }), dispose() { disposals++; } };
+      return { childId: id, name: spec.name, messageId, result: Promise.resolve({ stopReason: "completed" }), dispose() { disposals++; } };
     },
     async sendMessage(sender, id, content) {
       assert.equal(sender, parent);
@@ -46,6 +52,9 @@ function fixture(t) {
   };
   const subprocess = { spawn(spec) {
     const id = spec.env.CLAW_SESSION_ID;
+    if (spec.argv.includes("context")) return { done: Promise.resolve({ exitCode: 0 }), collected: {
+      stdout: { readFrom: () => ({ text: JSON.stringify({ project: { projectRoot: root } }), lossy: false }) },
+    } };
     let finish;
     const stdout = new Readable({ read() {} });
     const handle = { stdout, collected: {}, done: new Promise(resolve => { finish = resolve; }), terminate() { finish({ code: 0 }); },
@@ -53,8 +62,7 @@ function fixture(t) {
         if (line === "session close\n") { finish({ code: 0 }); stdout.push(null); return true; }
         const request = JSON.parse(line);
         calls.push({ id, ...request });
-        void registry.open(id, root, { kind: "adapter", host: "dsh" }).then(opened => service.execute({ cwd: root, agentSessionId: id,
-          host: "dsh", sessionKey: sessionFocusKey(opened.identity), mode: "session" }, request)).then(
+        void callOwner(id, request).then(
           response => stdout.push(JSON.stringify({ ok: true, ...response }) + "\n"), error => stdout.destroy(error));
         return true;
       } } };
@@ -62,7 +70,7 @@ function fixture(t) {
     return handle;
   } };
   const services = { subagents: native, subprocess, agents: { get: id => actors.get(id) },
-    sessionQuery: { readSession: async () => ({ events: [] }) },
+    sessionQuery: { readSession: async id => histories.get(id) ?? { events: [] } },
     tools: { register(def) { if (def.name === "claw_run") tool = def; } },
     systemPrompt: { context() {}, section() {} } };
   const mount = () => apply({ get: name => services[name], on(name, callback) { if (name === "dispose") disposers.push(callback); } });
@@ -93,7 +101,7 @@ function fixture(t) {
     await invoke("task.done", { tasks: plan.tasks.map(task => ({ id: task.id })) }, actor);
     return invoke("plan.done", { retrospective: "Supported no-edit" }, actor);
   };
-  return { root, native, children, messages, calls, actors, invoke, source, prepare, finishSubplan,
+  return { root, native, children, messages, calls, actors, histories, invoke, callOwner, source, prepare, finishSubplan,
     reload() { disposers.pop()(); mount(); }, get starts() { return starts; }, get disposals() { return disposals; } };
 }
 
@@ -167,6 +175,78 @@ test("lost continuation acknowledgment never resends B or manufactures a replace
   assert.equal(c.closed.dispatch.delivery, "queued");
   assert.equal(f.messages.length, 2);
   assert.equal(f.starts, 1);
+});
+
+test("an old successful PTC closeout with an unbound, pruned root advances FIFO once", async t => {
+  const f = fixture(t);
+  const a = await f.source("Legacy A"), first = f.messages[0], worker = f.actors.get(first.id);
+  const materialArgs = { source_session_key: "parent", source_plan: a.path };
+  const material = await f.invoke("knowledge.materials", materialArgs, worker);
+  const createArgs = { title: "Knowledge: Legacy A", knowledge_capture: false };
+  // The pre-fix adapter sent this ordinary create to the CLI without a template.
+  // Use the same Core response, and replay only Host-owned events, not calls.
+  const oldCreate = await f.callOwner(worker.id, { operation: "plan.create", input: { title: createArgs.title, knowledgeCapture: false } });
+  const created = compactClawOutput(oldCreate.output, "plan.create");
+  await f.invoke("plan.start", { requirements: "Review source knowledge" }, worker);
+  const b = await f.source("Legacy B");
+  assert.equal(b.closed.dispatch.diagnostic.code, "FINALIZER_RECOVERY_UNPROVEN");
+  const doneArgs = { retrospective: "Ordinary knowledge root completed" };
+  const done = await f.invoke("plan.done", doneArgs, worker);
+  assert.equal(done.planPath, created.planPath);
+  assert.equal(done.planStatus, "end.completed");
+  assert.equal(f.messages.length, 1);
+  fs.unlinkSync(created.planPath); // retention removed only the temporary fixture's ordinary root
+  f.reload();
+
+  // Raw rc.5 PTC event shape from the incident (no transcript or real user data).
+  const events = [];
+  const append = (type, data) => events.push({ seq: events.length, type, data });
+  const call = (operation, args, output) => {
+    const data = { rootCallId: randomUUID(), subCallId: randomUUID(), name: "claw_run", arguments: { operation, args } };
+    append("tool/ptc-dispatch-start", data);
+    append("tool/ptc-dispatch", { ...data, isError: false, content: [{ type: "text", text: JSON.stringify(output) }] });
+  };
+  append("user/message", { id: first.messageId, role: "user", source: { kind: "user" } });
+  append("user/message", { id: randomUUID(), role: "user", source: { kind: "runtime-context" } });
+  call("knowledge.materials", materialArgs, material);
+  call("plan.create", createArgs, created);
+  append("user/message", { id: randomUUID(), role: "user", source: { kind: "goal" } });
+  const snapshot = { session: { id: worker.id, parentSession: "parent", cwd: f.root }, inheritedEventCount: 0, events };
+  f.histories.set(worker.id, { ...snapshot, inheritedEventCount: 1 }); // same IDs from an inherited fork are not proof
+  call("plan.done", doneArgs, done);
+  assert.equal((await f.invoke("context")).finalizerDispatch.diagnostic.ordinal, 1);
+  assert.equal(f.messages.length, 1);
+  f.histories.set(worker.id, { ...snapshot, events: events.map((event, index) => index === 6
+    ? { ...event, data: { id: randomUUID(), role: "user", source: { kind: "user" } } } : event) });
+  assert.equal((await f.invoke("context")).finalizerDispatch.diagnostic.code, "FINALIZER_RECOVERY_UNPROVEN");
+  assert.equal(f.messages.length, 1, "cannot use a completion after a different assignment starts");
+
+  f.histories.set(worker.id, snapshot);
+  assert.equal((await f.invoke("context")).finalizerDispatch.delivery, "accepted");
+  assert.equal(f.starts, 1);
+  assert.equal(f.messages.length, 2);
+  assert.ok(f.messages[1].text.includes(JSON.stringify(b.path)));
+  await f.invoke("context");
+  assert.equal(f.messages.length, 2);
+});
+
+test("the adapter fills only the assigned writer's omitted template before one real create", async t => {
+  const f = fixture(t);
+  const a = await f.source("Implicit A"), worker = f.actors.get(f.children[0].id);
+  const material = await f.invoke("knowledge.materials", { source_session_key: "parent", source_plan: a.path }, worker);
+  assert.equal(material.planCreate.operation, "plan.create");
+  assert.equal(material.planCreate.args.template_file, material.templatePath);
+  const ordinary = await f.invoke("plan.create", { title: "Unrelated", knowledge_capture: false });
+  assert.equal(ordinary.ok, true);
+  assert.equal(f.calls.at(-1).input.templateFile, undefined);
+  const created = await f.invoke("plan.create", { title: "Knowledge: Implicit A", knowledge_capture: false }, worker);
+  assert.equal(JSON.parse(fs.readFileSync(created.planPath, "utf8")).tasks[0].title, "Maintain knowledge from the source plan");
+  assert.equal(f.calls.at(-1).input.templateFile, material.templatePath);
+  assert.equal(f.calls.filter(call => call.id === worker.id && call.operation === "plan.create").length, 1);
+  await f.invoke("plan.done", {}, worker);
+  assert.equal((await f.source("Implicit B")).closed.dispatch.delivery, "accepted");
+  assert.equal(f.starts, 1);
+  assert.equal(f.messages.length, 2);
 });
 
 test("explicit auxiliary cancellation advances the lane, unlike a child focus transfer", async t => {

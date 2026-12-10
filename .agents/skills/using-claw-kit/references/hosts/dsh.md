@@ -53,8 +53,9 @@ block on optional metadata.
 The worker receives the source session key and full source-plan path. It calls
 `claw_run knowledge.materials` with `source_session_key` and `source_plan`,
 reads the full plan and available ordinary conversation, and may search for more
-context. It creates the returned non-capturing auxiliary plan, follows its
-knowledge subplan, and closes those ordinary plans with the actual outcome.
+context. It runs the returned `planCreate` call (ordinary `plan.create` with
+`template_file` set to `templatePath` and `knowledge_capture: false`), follows
+its knowledge subplan, and closes those ordinary plans with the actual outcome.
 No claim, token, lease, receipt, separate result registration or dual-terminal
 wait is part of this new flow. Read failures are diagnostics for the worker,
 not an admission gate or proof of empty history.
