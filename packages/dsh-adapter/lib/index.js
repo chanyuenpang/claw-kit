@@ -650,8 +650,6 @@ export function apply(ctx) {
     // Settings uses a dedicated browser RPC channel. Its payload contains only a registry
     // workspace id and config operation fields: no browser-supplied filesystem paths.
     // Mounted after claw_run so a connection/webServer failure cannot skip the tool.
-    // Headless profiles never invoke the callback. Web profiles register through the
-    // root connection, because DSH 0.2's connection fiber cannot see webServer.
     try {
         mountConnectionRpcChannels(ctx, [
             {

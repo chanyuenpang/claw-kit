@@ -18,42 +18,26 @@ type ConnectionService = {
 };
 
 type ConnectionChild = {
-  root: { get(name: string): ConnectionService | undefined };
-  effect?: (callback: () => void | (() => void)) => void;
+  connection: ConnectionService;
 };
 
 type ConnectionMountContext = {
   inject?: (services: string[], callback: (child: ConnectionChild) => void) => void;
 };
 
-/** Mount browser RPC channels without making `connection` a hard inject.
- *
- * Headless DSH has no connection service, so a static inject waits forever.
- * On DSH 0.2, `connection.rpc.handle` reads `webServer` from the connection
- * fiber, which did not inject it (`cannot get property "webServer" without inject`).
- * A child fiber started with `ctx.inject(["connection"])` runs only when that
- * service exists, and `child.root.get("connection").rpc.handle` resolves
- * webServer from the runtime-less root fiber, which is allowed to see it.
+/** Keep browser routes in a child fiber so headless DSH still loads claw_run.
+ * Connection registers routes on the Context reading its RPC face; that same
+ * Context must inject WebServer and owns route disposal.
  */
 export function mountConnectionRpcChannels(ctx: unknown, channels: ConnectionRpcChannel[]): void {
   const host = ctx as ConnectionMountContext;
   if (typeof host.inject !== "function" || channels.length === 0) return;
-  host.inject(["connection"], (child) => {
+  host.inject(["connection", "webServer"], (child) => {
     try {
-      const connection = child.root?.get?.("connection");
-      const rpc = connection?.rpc;
+      const rpc = child.connection.rpc;
       if (typeof rpc?.handle !== "function") return;
-      const disposers: Array<() => void> = [];
       for (const channel of channels) {
-        const remove = rpc.handle(channel.channel, channel.handler);
-        if (typeof remove === "function") disposers.push(remove as () => void);
-      }
-      if (disposers.length > 0 && typeof child.effect === "function") {
-        child.effect(() => () => {
-          for (const dispose of disposers) {
-            try { dispose(); } catch { /* channel already removed */ }
-          }
-        });
+        rpc.handle(channel.channel, channel.handler);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
