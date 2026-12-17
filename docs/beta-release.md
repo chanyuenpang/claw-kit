@@ -88,6 +88,10 @@ CLI 的 `verify:release` / `publish:release` 同样接受 `--trial-waiver "<本�
 
 CLI 补丁允许只选择 `--artifacts cli`：源码中 adapter 基线按既有规则同步，不代表发布这些插件。已发布插件保留原号；运行兼容性按实际协议和依赖检查，不能只靠前三段不同就判为不兼容。PATH 调用的宿主需更新对应 CLI 安装并重新建立进程；固定 CLI/Core pin 的旧入口继续使用原版本，不因此自动获得补丁。
 
+CLI/Core 的正式发布命令自动调用 GitHub Actions。维护者本机的 `gh` 需要有仓库草稿和工作流调度权限。首次启用时，分别在 `@veewo/claw-core` 和 `@veewo/claw` 的 npm Settings 中添加 [GitHub Actions 可信发布者](https://docs.npmjs.com/trusted-publishers/)，选择 `chanyuenpang/claw-kit`、文件名 `publish-npm.yml`、环境 `npm` 和 `npm publish` 权限。GitHub 的 `npm` 环境只允许 `main` 分支部署。无需配置长期 npm token。
+
+本机先检查试用、冻结清单和源码，再逐包将原始 tgz 传入临时 Release 草稿并核对摘要。工作流核对草稿来源、SHA-256、包名、版本和 CLI 的 Core 依赖，取走一次性附件后通过 OIDC 上传。只有首次运行的 npm 上传步骤成功才记录 accepted。若调度后失联，按日志里的运行链接核实上传步骤，禁止直接重跑。包在本地构建，工作流提交可能早于冻结源码，因此关闭自动生成的构建来源声明。实际源码以运行标题中的提交和冻结清单为准。普通 push、标签、PR 和 `verify:release` 都不会触发发布。
+
 CLI owner 依次上传 Core→CLI 的原 tgz，上传返回成功后 push 源码；DSH owner 上传所选冻结 tgz，成功后按 release-dsh-plugin 完成源码/tag及授权交付。上传成功即满足 npm 发布完成条件，不执行发布后的下载核验、registry 可见性轮询或 latest 元数据门禁；传播延迟不撤销成功回执，也不授权重发。一个组合清单不意味着 CLI 发布入口自动发布 DSH。
 
 Codex 发布冻结 marketplace 完整 Git tree；Cindy 交独立 artifact 仓库 owner；OpenCode/OpenClaw 保留其既有 tag namespace。artifact commit 可以与 source commit 不同，但本地冻结 tree/hash不能变；上传前核对本地原件，push 返回成功即完成该 artifact 交付，不再下载/refetch 远端 tree 核验。不得移动已有 tag，也不得把 raw source main冒充合成插件。

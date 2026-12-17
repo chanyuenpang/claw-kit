@@ -43,7 +43,7 @@ export async function promoteFrozenDsh(directory, { publish = false, runNpm, now
 }
 
 /** Exact-resource attempt ledger shared by npm artifact owners. */
-export async function publishFrozenNpmResource({ directory, candidateHash, identity, tarball, receiptName, runNpm }) {
+export async function publishFrozenNpmResource({ directory, candidateHash, identity, tarball, receiptName, runNpm, prepareNpm }) {
   assert(path.basename(receiptName) === receiptName && receiptName.endsWith(".json"), "Invalid receipt name.");
   const receiptPath = path.join(directory, receiptName), lockPath = receiptPath + ".lock";
   let lock;
@@ -63,6 +63,8 @@ export async function publishFrozenNpmResource({ directory, candidateHash, ident
     catch (error) { if (error.code !== "ENOENT") throw error; }
     if (receipt) assert(receipt.candidateHash === candidateHash && receipt.identity === identity, "Promotion receipt identity differs.");
     if (!receipt) {
+      // Staging can fail safely before we authorize a single irreversible dispatch.
+      if (prepareNpm) runNpm = await prepareNpm();
       receipt = { schemaVersion: 1, candidateHash: candidateHash, identity, state: "attempted", attemptedAt: new Date().toISOString() };
       await save(receiptPath, receipt);
       try {

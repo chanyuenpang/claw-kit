@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { exportCodexMarketplace } from "./codex-plugin-bundle.mjs";
 import { prepareCandidateVersions } from "./candidate-versions.mjs";
+import { stageNpmPackage } from "./npm-actions.mjs";
 import { inventory, verifyCandidate, verifyCliPromotionCandidate, startTrial, promoteCandidate, packCandidate, installCandidate, packageNames, WEEK_MS } from "./release-candidate.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
@@ -111,23 +112,57 @@ test("promotion uploads original tarballs once in dependency order then pushes w
   candidate.sourceRevision = git(source, "rev-parse", "HEAD");
   await write(path.join(directory, "candidate.json"), candidate);
   await startTrial(directory, undefined, Date.now() - WEEK_MS);
-  const fakeNpm = path.join(root, "npm.mjs");
-  await write(fakeNpm, `import fs from 'node:fs'; import path from 'node:path'; import {execFileSync} from 'node:child_process';
-const root=${JSON.stringify(root)}; const remote=${JSON.stringify(remote)}; const revision=${JSON.stringify(candidate.sourceRevision)};
-const args=process.argv.slice(2); fs.appendFileSync(path.join(root,'calls.jsonl'),JSON.stringify(args)+'\\n');
-if(args[0]!=='publish') throw Error('Publication must not query or download registry content: '+args.join(' '));
-if(!args.includes('--ignore-scripts') || !fs.existsSync(args[1]))process.exit(2);
-if(execFileSync('git',['--git-dir',remote,'rev-parse','main'],{encoding:'utf8'}).trim()===revision)throw Error('Source was pushed before uploads completed');
-console.log('Your package is being processed and may take a few minutes to become available.');`);
-  const previous = process.env.npm_execpath;
-  process.env.npm_execpath = fakeNpm;
-  t.after(() => { if (previous === undefined) delete process.env.npm_execpath; else process.env.npm_execpath = previous; });
-  await promoteCandidate(directory, { sourceRoot: source, publish: true });
+  const calls = [];
+  const options = { sourceRoot: source, publish: true, stagePackage(input) {
+    const { pkg } = input;
+    return stageNpmPackage(input, (...args) => {
+      if (args[1] === "create") {
+        assert.equal(args[3], path.join(directory, "artifacts", pkg.file));
+        calls.push(pkg.name);
+      } else if (args[1] === "view") {
+        return JSON.stringify({ databaseId: 1, isDraft: true, assets: [
+          { name: path.basename(pkg.file), digest: "sha256:" + candidate.files[pkg.file] },
+        ] });
+      } else if (args[1].endsWith("/dispatches")) {
+        assert.notEqual(git(remote, "rev-parse", "main"), candidate.sourceRevision);
+        assert.ok(args.includes("inputs[sha256]=" + candidate.files[pkg.file]));
+        assert.ok(args.includes("inputs[package]=" + pkg.name));
+        return JSON.stringify({ workflow_run_id: 2, html_url: "https://example.invalid/run/2" });
+      } else if (args[1].endsWith("/jobs")) {
+        return JSON.stringify({ jobs: [{ steps: [{ name: "Publish tarball", conclusion: "success" }] }] });
+      } else if (args[1].endsWith("/releases/1")) return "{}";
+      else assert.equal(args[1], "watch");
+    });
+  } };
+  await promoteCandidate(directory, options);
   assert.equal(git(remote, "rev-parse", "main"), candidate.sourceRevision);
-  await promoteCandidate(directory, { sourceRoot: source, publish: true });
-  const calls = (await fs.readFile(path.join(root, "calls.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
-  assert.deepEqual(calls.map(([op]) => op), ["publish", "publish"]);
-  assert.deepEqual(calls.map(args => args[1]), candidate.packages.map(pkg => path.join(directory, "artifacts", pkg.file)));
+  await promoteCandidate(directory, options);
+  assert.deepEqual(calls, packageNames);
+});
+
+test("a skipped publish step cannot count as acceptance or authorize redispatch", async t => {
+  const { root, source, directory, candidate } = await fixture(t);
+  const remote = path.join(root, "remote.git");
+  git(root, "init", "--bare", remote);
+  git(source, "remote", "add", "origin", remote);
+  git(source, "push", "origin", "main");
+  await startTrial(directory, undefined, Date.now() - WEEK_MS);
+  let dispatches = 0;
+  const options = { sourceRoot: source, publish: true, stagePackage(input) {
+    return stageNpmPackage(input, (op, target) => {
+      if (target === "view") return JSON.stringify({ databaseId: 1, isDraft: true, assets: [
+        { name: path.basename(input.pkg.file), digest: "sha256:" + candidate.files[input.pkg.file] },
+      ] });
+      if (target.endsWith("/dispatches")) {
+        dispatches++;
+        return JSON.stringify({ workflow_run_id: 2, html_url: "https://example.invalid/run/2" });
+      }
+      if (target.endsWith("/jobs")) return JSON.stringify({ jobs: [{ steps: [{ name: "Publish tarball", conclusion: "skipped" }] }] });
+    });
+  } };
+  await assert.rejects(promoteCandidate(directory, options), /No accepted upload/);
+  await assert.rejects(promoteCandidate(directory, options), /do not resend/);
+  assert.equal(dispatches, 1);
 });
 
 test("real npm packing and local installation preserve candidate bytes without a remote", async (t) => {

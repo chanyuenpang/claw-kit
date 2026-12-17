@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareCandidateVersions, resumeCandidatePreparation, readPreparedCandidate, recoverCandidatePreparation, families } from "./candidate-versions.mjs";
 import { packDshPluginArtifact, exportHostPluginArtifact, npmVersionOf } from "./host-plugin-artifacts.mjs";
+import { stageNpmPackage } from "./npm-actions.mjs";
 import { publishFrozenNpmResource } from "./frozen-npm-promotion.mjs";
 import { buildCindyPluginArtifact } from "./cindy-plugin-artifact.mjs";
 import { buildSharedSkillsArtifact } from "./shared-skills-artifact.mjs";
@@ -235,23 +236,27 @@ export async function verifyCliPromotionCandidate(directory, { trialWaiver } = {
   return verified;
 }
 
-export async function promoteCandidate(directory, { publish = false, sourceRoot = repoRoot, trialWaiver } = {}) {
+export async function promoteCandidate(directory, { publish = false, sourceRoot = repoRoot, trialWaiver, stagePackage = stageNpmPackage } = {}) {
   const verified = await verifyCliPromotionCandidate(directory, { trialWaiver });
   const { candidate } = verified;
   cleanMain(sourceRoot, candidate.sourceRevision);
   if (candidate.codex) await readCodexPluginSource({ sourceDir: path.join(verified.directory, "artifacts", "marketplace", "packages", "codex-adapter") });
   if (!publish) return verified;
   assert(candidate.packages.length === packageNames.length, "Use the artifact-specific promotion owner for adapter-only candidates.");
-  assert(process.env.npm_execpath, "Run publication through npm run publish:release.");
   run("git", ["fetch", "origin", "main"], sourceRoot);
   run("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], sourceRoot);
   for (const pkg of candidate.packages) {
     await verifyCliPromotionCandidate(directory, { trialWaiver });
+    let staged;
     await publishFrozenNpmResource({ directory: verified.directory, candidateHash: verified.manifestHash,
       identity: pkg.name + "@" + candidate.version,
       tarball: path.join(verified.directory, "artifacts", pkg.file),
       receiptName: "promotion-" + pkg.name.split("/")[1] + ".json",
-      runNpm: args => npm(args, sourceRoot) });
+      prepareNpm() {
+        staged = stagePackage({ directory: verified.directory, candidate, pkg });
+        return staged.publish;
+      } });
+    staged?.cleanup();
   }
   cleanMain(sourceRoot, candidate.sourceRevision);
   run("git", ["push", "origin", "main"], sourceRoot);

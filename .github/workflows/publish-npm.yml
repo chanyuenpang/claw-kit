@@ -1,0 +1,70 @@
+name: Publish frozen npm package
+run-name: npm ${{ inputs.package }}@${{ inputs.version }} from ${{ inputs.source }}
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Private staging draft ID
+        required: true
+        type: string
+      package:
+        required: true
+        type: choice
+        options: ['@veewo/claw-core', '@veewo/claw']
+      version:
+        required: true
+        type: string
+      source:
+        description: Frozen source commit
+        required: true
+        type: string
+      sha256:
+        description: Frozen tarball SHA-256
+        required: true
+        type: string
+permissions:
+  contents: write # Read the staging draft and consume its single asset before publishing.
+  id-token: write
+
+jobs:
+  publish:
+    if: github.repository == 'chanyuenpang/claw-kit' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify frozen package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.release }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+          SOURCE: ${{ inputs.source }}
+          SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$PACKAGE" == '@veewo/claw-core' || "$PACKAGE" == '@veewo/claw' ]]
+          file="${PACKAGE#*/}-$VERSION.tgz"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          asset="$(gh api "$api/$DRAFT" | jq -er --arg file "$file" --arg source "$SOURCE" '
+            select(.draft and .body == $source and (.tag_name | startswith("npm-stage-" + $file + "-")) and (.assets | length == 1)) | .assets[] | select(.name == $file) | .id')"
+          [[ "$asset" =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$asset" > package.tgz
+          echo "$SHA256  package.tgz" | sha256sum --check
+          tar -xOf package.tgz package/package.json | jq -e --arg name "$PACKAGE" --arg version "$VERSION" '
+            .name == $name and .version == $version and
+            (.name != "@veewo/claw" or .dependencies["@veewo/claw-core"] == $version)'
+          # Only the run that consumes the staged asset may send it to npm.
+          gh api --method DELETE "$api/assets/$asset"
+      - name: Publish tarball
+        # The runner uploads a local build. Its GITHUB_SHA is not the frozen source commit.
+        env:
+          NPM_CONFIG_PROVENANCE: 'false'
+        run: npm publish ./package.tgz --ignore-scripts --access public --tag latest --registry=https://registry.npmjs.org
