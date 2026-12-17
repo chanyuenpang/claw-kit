@@ -345,7 +345,7 @@ test("non-capturing persistent session completion omits knowledge dispatch and f
   }
 });
 
-test("persistent session preserves post-commit host actions in the typed command envelope", async () => {
+test("Codex session preserves completion refresh and dispatch without Goal actions", async () => {
   const runtimeRoot = fixture("host-actions-runtime");
   const projectRoot = fixture("host-actions-project");
   initProject({ cwd: projectRoot, projectName: "Direct Host Actions", planning: false });
@@ -371,12 +371,7 @@ test("persistent session preserves post-commit host actions in the typed command
     assert.equal(done.schemaVersion, 1);
     // One envelope carries the canonical output and every post-commit surface.
     assert.equal(typeof done.output, "object");
-    const hostActions = done.hostActions;
-    assert.equal(hostActions?.length, 1);
-    assert.equal(hostActions?.[0]?.schemaVersion, 1);
-    assert.match(String(hostActions?.[0]?.id), /^[a-f0-9-]+:update_goal$/);
-    assert.equal(hostActions?.[0]?.tool, "update_goal");
-    assert.deepEqual(hostActions?.[0]?.input, { status: "complete" });
+    assert.equal(done.hostActions, undefined);
     assert.deepEqual(done.postCommitEffects, [{
       type: "completion.refresh",
       taskName: "host-actions-plan",
@@ -459,7 +454,7 @@ test("DSH persistent sessions coerce a fresh project's default background config
   }
 });
 
-test("Codex adapter sessions receive native Goal actions without progress projection", async () => {
+test("Codex adapter sessions activate plans without native actions", async () => {
   const runtimeRoot = fixture("codex-actions-runtime");
   const projectRoot = fixture("codex-actions-project");
   initProject({ cwd: projectRoot, projectName: "Direct Codex Actions", planning: true });
@@ -479,10 +474,7 @@ test("Codex adapter sessions receive native Goal actions without progress projec
     const activated = await command(opened, "plan.edit", {
       operations: [{ type: "plan.status", status: "process.active" }],
     });
-    assert.deepEqual(
-      activated.hostActions?.map((action) => action.tool),
-      ["create_goal"],
-    );
+    assert.equal(activated.hostActions, undefined);
   } finally {
     await opened.close();
   }

@@ -76,7 +76,7 @@ CLI, host-neutral by construction:
   guidance config has a single host-neutral variant: no `update_plan` /
   `update_goal` / Goal Mode steps for any host. `goalTool`/`goalMode` fields
   and Goal wording appear only for hosts whose profile projects a native Goal
-  (`suppressesAgentGoalGuidance: false`, i.e. Codex and DSH); hostless, Cindy
+  (`suppressesAgentGoalGuidance: false`, currently DSH). Codex, hostless, Cindy
   and OpenCode never receive them, regardless of the project `goalMode`
   setting. A host variant (`CLAW_GUIDANCE_CONFIG`) may add its own native
   wording and falls back to bundled states it does not define.

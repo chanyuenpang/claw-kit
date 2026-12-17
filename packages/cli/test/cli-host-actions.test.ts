@@ -63,9 +63,9 @@ test("Codex driver reads source materials and completes through ordinary plan an
     const raw = runClawRaw(["codex", "invoke", match[1]!], root, env());
     calls.push([session, cmd]);
     return { output: raw.stdout, stderr: raw.stderr };
-  }, get_goal: async () => ({ goal: null }), create_goal: async () => {}, update_goal: async () => {} };
+  } };
   const invoke = (argv: string[]) => runner({ argv, workdir: root }, { tools, text: () => {} });
-  await invoke(["plan", "create", "--title", "Parent"]);
+  await invoke(["plan", "create", "--title", "每 10 秒按按键热度加权自动攻击"]);
   const ended = await invoke(["plan", "done", "--retrospective", "Ready for finalization"]);
   assert.equal(ended.knowledgeDispatch.host, "codex");
   assert.match(ended.knowledgeDispatch.prompt, /Host: codex/);
@@ -109,9 +109,9 @@ test("cli codex driver returns an executable versioned source envelope", async (
   const root = createFixture("codex-driver-envelope");
   const envelope = runClaw(["codex", "driver"], root, { CLAW_HOST: "" });
   assert.equal(envelope.command, "codex.driver");
-  assert.equal(envelope.driverVersion, 28);
+  assert.equal(envelope.driverVersion, 29);
   assert.equal(envelope.hostActionSchemaVersion, 1);
-  assert.equal(envelope.cacheKey, "claw-kit:codex-driver:v28:s1");
+  assert.equal(envelope.cacheKey, "claw-kit:codex-driver:v29:s1");
   assert.match(String(envelope.sha256), /^[a-f0-9]{64}$/);
 
   const runner = (0, eval)(`(${String(envelope.source)})`) as (
@@ -186,34 +186,8 @@ test("cli codex driver returns an executable versioned source envelope", async (
   assert.equal("hostActions" in actual, false);
   assert.equal("command" in actual, false);
   assert.match(String((calls[0][1] as JsonRecord).command), /^claw codex invoke [a-f0-9]+$/);
-  assert.deepEqual(calls.map(([name]) => name), ["shell_command", "get_goal", "create_goal", "text"]);
+  assert.deepEqual(calls.map(([name]) => name), ["shell_command", "text"]);
   assert.equal("hostActions" in JSON.parse(String(calls.at(-1)?.[1])), false);
-
-  const recoveredEffect = await runner(
-    { argv: ["plan", "edit", "--status", "process.active"], workdir: root },
-    {
-      tools: {
-        shell_command: async () => JSON.stringify({
-          ok: true,
-          command: "plan.edit",
-          stage: "execution",
-          planPath: "G:\\example\\.claw\\tasks\\demo\\plan.json",
-          planStatus: "process.active",
-          mutationId: "mutation-effect-failure",
-          hostActions: [{ schemaVersion: 1, id: "mutation-effect-failure:create_goal", tool: "create_goal", input: { objective: "continue" } }],
-        }),
-        get_goal: async () => ({ goal: null }),
-        create_goal: async () => { throw new Error("Goal transport failed"); },
-      },
-      text: () => undefined,
-    },
-  );
-  const effectFailure = (recoveredEffect.hostEffectFailures as Array<Record<string, unknown>>)[0];
-  assert.equal(effectFailure.id, "mutation-effect-failure:create_goal"); assert.equal(effectFailure.tool, "create_goal");
-  assert.equal(effectFailure.code, "HOST_EFFECT_FAILED"); assert.equal(effectFailure.message, "Goal transport failed");
-  assert.equal(effectFailure.outcome, "unknown"); assert.equal(effectFailure.operation, "create_goal");
-  assert.equal(recoveredEffect.planPath, "G:\\example\\.claw\\tasks\\demo\\plan.json");
-  assert.equal(recoveredEffect.planStatus, "process.active");
 
   const taskGuidance = await runner(
     { argv: ["task", "edit", "--id", "2", "--status", "in_progress"], workdir: root },
@@ -290,7 +264,7 @@ test("Codex driver never installs or replays after a real CLI compatibility erro
   assert.equal(commands[0]?.startsWith("claw codex invoke "), true);
 });
 
-test("Codex driver runs the real Claw lifecycle without a native update_plan tool", async () => {
+test("Codex driver runs the real Claw lifecycle without native Goal or progress tools", async () => {
   const root = createFixture("codex-driver-claw-lifecycle");
   const env = { CODEX_THREAD_ID: "codex-driver-claw-lifecycle" };
   runClaw(["init", "--name", "Codex Driver Lifecycle", "--planning", "true"], root, env);
@@ -299,7 +273,6 @@ test("Codex driver runs the real Claw lifecycle without a native update_plan too
     input: Record<string, unknown>,
     runtime: Record<string, unknown>,
   ) => Promise<JsonRecord>;
-  let goal: { status: string; objective: string } | undefined;
   const goalCalls: string[] = [];
   const tools = {
     exec_command: async ({ cmd }: { cmd: string }) => {
@@ -309,16 +282,9 @@ test("Codex driver runs the real Claw lifecycle without a native update_plan too
       assert.equal(raw.status, 0, raw.stderr);
       return { output: raw.stdout, stderr: raw.stderr };
     },
-    get_goal: async () => ({ goal }),
-    create_goal: async ({ objective }: { objective: string }) => {
-      goal = { status: "active", objective };
-      goalCalls.push("create_goal");
-    },
-    update_goal: async ({ status }: { status: string }) => {
-      assert.ok(goal);
-      goal.status = status;
-      goalCalls.push(`update_goal:${status}`);
-    },
+    get_goal: async () => goalCalls.push("get_goal"),
+    create_goal: async () => goalCalls.push("create_goal"),
+    update_goal: async () => goalCalls.push("update_goal"),
   };
   const mutate = async (argv: string[]) => {
     const result = await runner({ argv, workdir: root }, { tools, text: () => {} });
@@ -339,7 +305,7 @@ test("Codex driver runs the real Claw lifecycle without a native update_plan too
   assert.equal(readPlan().tasks[1]?.title, "Renamed task");
   assert.equal(readPlan().tasks[1]?.status, "in_progress");
   await mutate(["plan", "wait"]);
-  assert.equal(goal?.status, "blocked");
+  assert.equal(readPlan().status, "process.wait");
   await mutate(["plan", "resume"]);
   await mutate(["plan", "sync"]);
   for (const task of readPlan().tasks) await mutate(["task", "done", "--id", String(task.id)]);
@@ -347,68 +313,11 @@ test("Codex driver runs the real Claw lifecycle without a native update_plan too
   assert.equal(completed.planStatus, "end.completed");
   assert.equal(readPlan().status, "end.completed");
   assert.equal(readPlan().tasks.every((task) => task.status === "done"), true);
-  assert.equal(goal?.status, "complete");
   await mutate(["plan", "create", "--title", "driver-leave", "--no-knowledge-capture"]);
   await mutate(["plan", "start", "--requirements", "Verify cancellation through the driver.", "--add-task", "Cancelled task"]);
   const left = await mutate(["plan", "edit", "--status", "end.leave"]);
   assert.equal(left.planStatus, "end.leave");
-  assert.equal(goal?.status, "complete");
-  assert.deepEqual(goalCalls, ["create_goal", "update_goal:blocked", "update_goal:complete", "create_goal", "update_goal:complete"]);
-});
-
-test("Codex driver preserves canonical success when an unsupported host effect is projected", async () => {
-  const root = createFixture("codex-driver-protocol-validation");
-  const envelope = runClaw(["codex", "driver"], root);
-  const runner = (0, eval)(`(${String(envelope.source)})`) as (
-    input: Record<string, unknown>,
-    runtime: Record<string, unknown>,
-  ) => Promise<JsonRecord>;
-  const validResult = {
-    ok: true,
-    command: "plan.edit",
-    stage: "execution",
-    hostActions: [null, {
-      schemaVersion: 1,
-      id: "edit:update_plan",
-      tool: "update_plan",
-      input: {
-        explanation: "sync",
-        plan: [{ step: "work", status: "in_progress" }],
-      },
-    }],
-  };
-  const result = await runner(
-    { argv: ["plan", "edit", "--summary", "ready"], workdir: root },
-    { tools: { shell_command: async () => `warning: ${JSON.stringify({ diagnostic: true })}\n${JSON.stringify(validResult)}` }, text: () => {} },
-  );
-  assert.equal(result.stage, "execution");
-  assert.equal("command" in result, false);
-  assert.deepEqual((result.hostEffectFailures as Array<Record<string, unknown>>).map(({ id, tool, message }) => ({ id, tool, message })), [
-    { id: "unknown", tool: "unknown", message: "unsupported Codex hostAction: unknown" },
-    { id: "edit:update_plan", tool: "update_plan", message: "unsupported Codex hostAction: edit:update_plan" },
-  ]);
-});
-
-test("Codex plan sync keeps workflow guidance when Goal projection fails", async () => {
-  const root = createFixture("codex-sync-projection-failure");
-  const envelope = runClaw(["codex", "driver"], root);
-  const runner = (0, eval)(`(${String(envelope.source)})`) as (
-    input: Record<string, unknown>, runtime: Record<string, unknown>,
-  ) => Promise<JsonRecord>;
-  let calls = 0;
-  const result = await runner(
-    { argv: ["plan", "sync"], workdir: root },
-    { tools: {
-      shell_command: async () => { calls++; return JSON.stringify({ ok: true, command: "plan.sync", stage: "execution", nextsteps: ["Continue task #2."], hostActions: [{ schemaVersion: 1, id: "sync:goal", tool: "create_goal", input: { objective: "Continue work" } }] }); },
-      get_goal: async () => { throw new Error("Goal transport unavailable"); },
-      create_goal: async () => { throw new Error("must not run after failed read"); },
-    }, text: () => {} },
-  );
-  assert.equal(calls, 1);
-  assert.equal(result.stage, "execution");
-  assert.deepEqual(result.nextsteps, ["Continue task #2."]);
-  assert.equal((result.hostEffectFailures as JsonRecord[]).length, 1);
-  assert.equal((result.hostEffectFailures as JsonRecord[])[0]?.message, "Goal transport unavailable");
+  assert.deepEqual(goalCalls, []);
 });
 
 test("Codex driver preserves structured CLI errors returned on stderr", async () => {
@@ -476,145 +385,7 @@ test("codex invoke preserves structured user values without shell interpretation
 
 });
 
-test("Codex driver preserves unfinished Goals, recreates completed Goals, and completes blocked Goals", async () => {
-  const root = createFixture("codex-driver-goal-idempotency");
-  const envelope = runClaw(["codex", "driver"], root);
-  const runner = (0, eval)(`(${String(envelope.source)})`) as (
-    input: Record<string, unknown>,
-    runtime: Record<string, unknown>,
-  ) => Promise<JsonRecord>;
-  const calls: string[] = [];
-  let commandResult: JsonRecord = {
-    ok: true,
-    command: "plan.resume",
-    stage: "execution",
-    hostActions: [
-      {
-        schemaVersion: 1,
-        id: "resume:create_goal",
-        tool: "create_goal",
-        input: { objective: "resume work", futureMetadata: "ignored" },
-      },
-    ],
-  };
-  let goalStatus = "active";
-  const tools = {
-    shell_command: async () => JSON.stringify(commandResult),
-    get_goal: async () => ({ goal: { status: goalStatus } }),
-    create_goal: async () => { calls.push("create_goal"); goalStatus = "active"; },
-    update_goal: async () => { calls.push("update_goal"); goalStatus = "complete"; },
-  };
-
-  const retained = await runner({ argv: ["plan", "resume"], workdir: root }, { tools, text: () => {} });
-  assert.deepEqual(calls, []);
-  assert.deepEqual(retained.goalRecovery, {
-    reason: "Retained the existing unfinished Codex Goal; recovery creates a Goal only when none is unfinished.",
-  });
-
-  commandResult = {
-    ok: true,
-    command: "plan.sync",
-    stage: "execution",
-    hostActions: [
-      {
-        schemaVersion: 1,
-        id: "sync:create_goal",
-        tool: "create_goal",
-        input: { objective: "resume work" },
-      },
-    ],
-  };
-  goalStatus = "complete";
-  const recreated = await runner({ argv: ["plan", "sync"], workdir: root }, { tools, text: () => {} });
-  assert.equal(recreated.goalRecovery, undefined);
-  assert.deepEqual(calls, ["create_goal"]);
-
-  commandResult = {
-    ok: true,
-    command: "plan.done",
-    stage: "done",
-    hostActions: [{
-      schemaVersion: 1,
-      id: "done:update_goal",
-      tool: "update_goal",
-      input: { status: "complete" },
-    }],
-  };
-  goalStatus = "complete";
-  await runner({ argv: ["plan", "done", "--retrospective", "done"], workdir: root }, { tools, text: () => {} });
-  assert.deepEqual(calls, ["create_goal"]);
-
-  commandResult = {
-    ok: true,
-    command: "plan.resume",
-    stage: "execution",
-    hostActions: [
-      {
-        schemaVersion: 1,
-        id: "blocked:create_goal",
-        tool: "create_goal",
-        input: { objective: "resume work" },
-      },
-    ],
-  };
-  goalStatus = "blocked";
-  const recovered = await runner(
-    { argv: ["plan", "resume"], workdir: root },
-    { tools, text: () => {} },
-  );
-  assert.deepEqual(calls, ["create_goal"]);
-  assert.deepEqual(recovered.goalRecovery, {
-    reason: "Retained the existing unfinished Codex Goal; recovery creates a Goal only when none is unfinished.",
-  });
-
-  commandResult = {
-    ok: true,
-    command: "plan.done",
-    stage: "done",
-    hostActions: [{
-      schemaVersion: 1,
-      id: "blocked-done:update_goal",
-      tool: "update_goal",
-      input: { status: "complete" },
-    }],
-  };
-  await runner({ argv: ["plan", "done", "--retrospective", "done"], workdir: root }, { tools, text: () => {} });
-  assert.deepEqual(calls, ["create_goal", "update_goal"]);
-});
-
-test("Codex driver applies only active to blocked Goal updates", async () => {
-  const root = createFixture("codex-driver-active-to-blocked");
-  const envelope = runClaw(["codex", "driver"], root);
-  const runner = (0, eval)(`(${String(envelope.source)})`) as (
-    input: Record<string, unknown>,
-    runtime: Record<string, unknown>,
-  ) => Promise<JsonRecord>;
-  const calls: unknown[] = [];
-  let goalStatus = "active";
-  const commandResult = {
-    ok: true,
-    command: "plan.blocked",
-    stage: "blocked",
-    hostActions: [{
-      schemaVersion: 1,
-      id: "active-blocked:update_goal",
-      tool: "update_goal",
-      input: { status: "blocked" },
-    }],
-  };
-  const tools = {
-    shell_command: async () => JSON.stringify(commandResult),
-    get_goal: async () => ({ goal: { status: goalStatus } }),
-    update_goal: async (input: unknown) => { calls.push(input); goalStatus = "blocked"; },
-  };
-
-  await runner({ argv: ["plan", "blocked"], workdir: root }, { tools, text: () => {} });
-  assert.deepEqual(calls, [{ status: "blocked" }]);
-  await runner({ argv: ["plan", "blocked"], workdir: root }, { tools, text: () => {} });
-  assert.deepEqual(calls, [{ status: "blocked" }]);
-});
-
-test("Codex lightweight process plans synchronize only native Goal Mode", () => {
+test("Codex lightweight process plans omit native actions", () => {
   const root = createFixture("codex-stage-minimal-result");
   runClaw(["init", "--name", "Codex Minimal Result", "--planning", "false"], root);
   const result = runClaw(
@@ -630,7 +401,7 @@ test("Codex lightweight process plans synchronize only native Goal Mode", () => 
   assert.equal("events" in result, false);
   assert.equal("changedTaskIds" in result, false);
   assert.equal("appendedTaskIds" in result, false);
-  assert.deepEqual((result.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(result.hostActions, undefined);
   assert.equal("plan" in result, false);
   assert.equal(result.planSummary, "0/1 demo-task");
   assert.ok(Array.isArray(result.nextsteps));
@@ -638,13 +409,14 @@ test("Codex lightweight process plans synchronize only native Goal Mode", () => 
   assert.ok(Array.isArray(result.commandHints));
 });
 
-test("Codex single-task template plans synchronize only native Goal Mode", () => {
+test("Codex single-task template plans omit native actions", () => {
   const root = createFixture("codex-template-host-integration");
   const templatePath = path.join(root, "template.json");
   fs.writeFileSync(templatePath, `${JSON.stringify(createPlanLikeTemplate({
     id: "single-task-template",
     status: "process.active",
-    tasks: [{ id: 1, title: "Run template work", status: "pending" }],
+    tasks: [{ id: 1, title: "Run template work", status: "pending",
+      detail: "Continue work.", goalModeDetail: "Start Goal Mode." }],
   }), null, 2)}\n`, "utf-8");
   runClaw(["init", "--name", "Codex Template Integration", "--planning", "false"], root);
 
@@ -653,7 +425,9 @@ test("Codex single-task template plans synchronize only native Goal Mode", () =>
     root,
   );
 
-  assert.deepEqual((result.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(result.hostActions, undefined);
+  const plan = JSON.parse(fs.readFileSync(String(result.planPath), "utf8"));
+  assert.equal(plan.tasks[0].detail, "Continue work.");
 });
 
 test("host-neutral and opencode plan results never expose Codex hostActions", () => {
@@ -740,7 +514,7 @@ test("background worker environments drop the foreground invocation host", () =>
   assert.equal(source.CLAW_HOST, "codex");
 });
 
-test("Codex lightweight process states pause and resume Goal Mode without native progress", () => {
+test("Codex lightweight process states pause and resume without native actions", () => {
   const root = createFixture("codex-wait-resume-minimal-result");
   runClaw(["init", "--name", "Codex Wait Resume", "--planning", "false"], root);
   runClaw(["plan", "create", "--title", "demo-task", "--goal", "Pause and resume cleanly"], root);
@@ -754,7 +528,7 @@ test("Codex lightweight process states pause and resume Goal Mode without native
   assert.equal("goalTool" in waitResult, false);
   assert.ok(Array.isArray(waitResult.nextsteps));
   assert.deepEqual(waitResult.commandHints, ["claw plan resume"]);
-  assert.deepEqual((waitResult.hostActions as JsonRecord[]).map((action) => action.tool), ["update_goal"]);
+  assert.equal(waitResult.hostActions, undefined);
 
   const resumeResult = runClaw(["plan", "resume", "--task-name", "demo-task", "--host", "codex"], root);
   assert.equal(resumeResult.command, "plan.resume");
@@ -763,10 +537,10 @@ test("Codex lightweight process states pause and resume Goal Mode without native
   assert.equal("goalMode" in resumeResult, false);
   assert.equal("goalTool" in resumeResult, false);
   assert.ok(Array.isArray(resumeResult.nextsteps));
-  assert.deepEqual((resumeResult.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(resumeResult.hostActions, undefined);
 });
 
-test("Codex end statuses complete the Goal without native progress cleanup", () => {
+test("Codex end statuses close the plan without native actions", () => {
   for (const endStatus of ["end.closed", "end.leave"] as const) {
     const root = createFixture(`codex-${endStatus}-clears-host-state`);
     runClaw(["init", "--name", `Codex ${endStatus}`, "--planning", "false"], root);
@@ -775,9 +549,7 @@ test("Codex end statuses complete the Goal without native progress cleanup", () 
     runClaw(["task", "add", "--task-name", "demo-task", "--title", "Third task"], root);
 
     const result = runClaw(["plan", "edit", "--task-name", "demo-task", "--status", endStatus, "--host", "codex"], root);
-    const actions = result.hostActions as JsonRecord[];
-    assert.deepEqual(actions.map((action) => action.tool), ["update_goal"]);
-    assert.deepEqual(actions[0]?.input, { status: "complete" });
+    assert.equal(result.hostActions, undefined);
   }
 
   const completedRoot = createFixture("codex-end-completed-clears-host-state");
@@ -789,12 +561,10 @@ test("Codex end statuses complete the Goal without native progress cleanup", () 
   const completed = runClaw([
     "plan", "done", "--task-name", "demo-task", "--retrospective", "Finished host-state lifecycle.", "--host", "codex",
   ], completedRoot);
-  const completedActions = completed.hostActions as JsonRecord[];
-  assert.deepEqual(completedActions.map((action) => action.tool), ["update_goal"]);
-  assert.deepEqual(completedActions[0]?.input, { status: "complete" });
+  assert.equal(completed.hostActions, undefined);
 });
 
-test("Codex lightweight plan sync restores only Goal Mode", () => {
+test("Codex lightweight plan sync returns workflow state without native actions", () => {
   const root = createFixture("codex-plan-sync");
   const env = { CODEX_THREAD_ID: "thread-plan-sync" };
   runClaw(["init", "--name", "Codex Plan Sync", "--planning", "false"], root, env);
@@ -802,13 +572,13 @@ test("Codex lightweight plan sync restores only Goal Mode", () => {
     "plan", "create", "--title", "demo-task", "--goal", "Restore host state", "--host", "codex",
   ], root, env);
 
-  assert.deepEqual((created.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(created.hostActions, undefined);
 
   const sync = runClaw(["plan", "sync", "--host", "codex"], root, env);
 
   assert.equal(sync.command, "plan.sync");
   assert.equal(sync.planStatus, "process.active");
-  assert.deepEqual((sync.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(sync.hostActions, undefined);
 });
 
 test("Codex plan sync emits no host actions when project goalMode is disabled", () => {
@@ -835,8 +605,7 @@ test("Codex task additions persist Claw tasks without native progress", () => {
     "task", "add", "--task-name", "demo-task", "--title", "Third task", "--host", "codex",
   ], root);
 
-  const actions = added.hostActions as JsonRecord[];
-  assert.deepEqual(actions.map((action) => action.tool), ["create_goal"]);
+  assert.equal(added.hostActions, undefined);
   const plan = JSON.parse(fs.readFileSync(String(added.planPath), "utf8")) as JsonRecord;
   assert.equal((plan.tasks as JsonRecord[]).length, 3);
 });
@@ -851,18 +620,17 @@ test("Codex task edits persist Claw content without native progress", () => {
   const metadataOnly = runClaw([
     "plan", "edit", "--task-name", "demo-task", "--summary", "Document context", "--host", "codex",
   ], root);
-  assert.deepEqual((metadataOnly.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(metadataOnly.hostActions, undefined);
 
   const detailOnly = runClaw([
     "task", "edit", "--task-name", "demo-task", "--id", "1", "--detail", "More detail", "--host", "codex",
   ], root);
-  assert.deepEqual((detailOnly.hostActions as JsonRecord[]).map((action) => action.tool), ["create_goal"]);
+  assert.equal(detailOnly.hostActions, undefined);
 
   const titleChanged = runClaw([
     "task", "edit", "--task-name", "demo-task", "--id", "1", "--title", "Renamed work", "--host", "codex",
   ], root);
-  const actions = titleChanged.hostActions as JsonRecord[];
-  assert.deepEqual(actions.map((action) => action.tool), ["create_goal"]);
+  assert.equal(titleChanged.hostActions, undefined);
   const plan = JSON.parse(fs.readFileSync(String(titleChanged.planPath), "utf8")) as JsonRecord;
   assert.equal((plan.tasks as JsonRecord[])[0]?.title, "Renamed work");
 });
@@ -879,8 +647,7 @@ test("Codex task transitions persist Claw progress without native projection", (
     "task", "edit", "--task-name", "demo-task", "--id", "2", "--status", "in_progress", "--host", "codex",
   ], root);
 
-  const actions = result.hostActions as JsonRecord[];
-  assert.deepEqual(actions.map((action) => action.tool), ["create_goal"]);
+  assert.equal(result.hostActions, undefined);
   const plan = JSON.parse(fs.readFileSync(String(result.planPath), "utf8")) as JsonRecord;
   assert.equal((plan.tasks as JsonRecord[])[1]?.status, "in_progress");
   assert.deepEqual(result.nextsteps, ["Continue the current task."]);
@@ -997,7 +764,7 @@ test("Cindy and OpenCode never receive Codex Goal or progress tool wording", () 
   }
 });
 
-test("Codex subplan create preserves the parent Goal", () => {
+test("Codex subplan creation returns the child plan without native actions", () => {
   const root = createFixture("cli-subplan-create-goal-handoff");
   const env = { CODEX_THREAD_ID: "thread-subplan-goal-handoff" };
   runClaw(["init", "--name", "Subplan Goal Handoff", "--planning", "false"], root, env);
@@ -1015,7 +782,7 @@ test("Codex subplan create preserves the parent Goal", () => {
   assert.equal("plan" in result, true);
 });
 
-test("Codex child plan sync restores the root Goal without native progress", () => {
+test("Codex child plan sync keeps child focus without projecting a Goal", () => {
   const root = createFixture("cli-subplan-sync-root-goal");
   const env = { CODEX_THREAD_ID: "thread-subplan-sync-root-goal" };
   runClaw(["init", "--name", "Subplan Sync Root Goal", "--planning", "false"], root, env);
@@ -1033,15 +800,10 @@ test("Codex child plan sync restores the root Goal without native progress", () 
     "--requirements", "Implement child work safely.",
     "--add-task", "Implement child work", "--host", "codex",
   ], root, env);
-  const startGoal = (started.hostActions as JsonRecord[]).find((action) => action.tool === "create_goal");
-  assert.match(String((startGoal?.input as JsonRecord).objective), /ROOT OBJECTIVE/);
-  assert.doesNotMatch(String((startGoal?.input as JsonRecord).objective), /CHILD OBJECTIVE DETAIL/);
-
+  assert.equal(started.hostActions, undefined);
   const sync = runClaw(["plan", "sync", "--host", "codex"], root, env);
-  const actions = sync.hostActions as JsonRecord[];
-  assert.deepEqual(actions.map((action) => action.tool), ["create_goal"]);
-  assert.match(String((actions[0]?.input as JsonRecord).objective), /ROOT OBJECTIVE/);
-  assert.doesNotMatch(String((actions[0]?.input as JsonRecord).objective), /CHILD OBJECTIVE DETAIL/);
+  assert.equal(sync.hostActions, undefined);
+  assert.equal(sync.planPath, started.planPath);
 });
 
 test.skip("retired: parseOpencodeRunOutput reconstructs final assistant text from NDJSON", () => {

@@ -1,8 +1,6 @@
-import fs from "node:fs";
-import { serializeFailure } from "@veewo/claw-core";
 import { createHash } from "node:crypto";
 
-export const CODEX_DRIVER_VERSION = 28;
+export const CODEX_DRIVER_VERSION = 29;
 export const CODEX_HOST_ACTION_SCHEMA_VERSION = 1;
 export const CODEX_DRIVER_CACHE_KEY =
   `claw-kit:codex-driver:v${CODEX_DRIVER_VERSION}:s${CODEX_HOST_ACTION_SCHEMA_VERSION}`;
@@ -144,79 +142,6 @@ async function codexDriverRunner(
     throw new Error(`claw mutation failed: ${String(result.command ?? "unknown")}`);
   }
 
-  const handlers: Record<string, ((input: Record<string, unknown>) => Promise<unknown>) | undefined> = {
-    create_goal: tools.create_goal,
-    update_goal: tools.update_goal,
-  };
-  const goalStatuses = new Set(["complete", "blocked"]);
-  const consumed = new Set<string>();
-  let goalRecovery: Record<string, string> | undefined;
-  const hostEffectFailures: Array<Record<string, unknown>> = [];
-  const actions = Array.isArray(result.hostActions) ? result.hostActions : [];
-  for (const candidate of actions) {
-    let tool = "";
-    let id = "";
-    try {
-      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-        throw new Error("unsupported Codex hostAction: unknown");
-      }
-      const action = candidate as Record<string, unknown>;
-      tool = typeof action.tool === "string" ? action.tool : "";
-      id = typeof action.id === "string" ? action.id : "";
-      if (consumed.has(id)) continue;
-      const handler = handlers[tool];
-      if (action.schemaVersion !== 1 || !id || !(tool in handlers)) {
-        throw new Error(`unsupported Codex hostAction: ${id || "unknown"}`);
-      }
-      const input = action.input;
-      if (!input || typeof input !== "object" || Array.isArray(input)) {
-        throw new Error(`invalid Codex hostAction input: ${id}`);
-      }
-      const inputRecord = input as Record<string, unknown>;
-      let effectInput: Record<string, unknown>;
-      if (tool === "create_goal") {
-        if (typeof inputRecord.objective !== "string" || inputRecord.objective.length === 0) {
-          throw new Error(`invalid Codex hostAction input: ${id}`);
-        }
-        effectInput = { objective: inputRecord.objective };
-      } else {
-        if (!goalStatuses.has(String(inputRecord.status))) throw new Error(`invalid Codex hostAction input: ${id}`);
-        effectInput = { status: inputRecord.status };
-      }
-      if (typeof handler !== "function") throw new Error(`Codex host tool is unavailable: ${tool}`);
-      if (tool === "create_goal" || tool === "update_goal") {
-        if (typeof tools.get_goal !== "function") throw new Error("Codex host tool is unavailable: get_goal");
-        const snapshot = await tools.get_goal({});
-        const goal = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? (snapshot as Record<string, unknown>).goal : undefined;
-        const goalRecord = goal && typeof goal === "object" && !Array.isArray(goal) ? goal as Record<string, unknown> : undefined;
-        const goalStatus = goalRecord?.status;
-        const unfinishedGoal = Boolean(goalRecord && goalStatus !== "complete");
-        if (tool === "create_goal" && unfinishedGoal) {
-          goalRecovery = { reason: "Retained the existing unfinished Codex Goal; recovery creates a Goal only when none is unfinished." };
-          consumed.add(id);
-          continue;
-        }
-        const requestedGoalStatus = effectInput.status;
-        const canApplyGoalUpdate = requestedGoalStatus === "blocked"
-          ? goalStatus === "active"
-          : requestedGoalStatus === "complete"
-            ? goalStatus === "active" || goalStatus === "blocked"
-            : false;
-        if (tool === "update_goal" && !canApplyGoalUpdate) {
-          consumed.add(id);
-          continue;
-        }
-      }
-      await handler(effectInput);
-      consumed.add(id);
-    } catch (error) {
-      hostEffectFailures.push({
-        id: id || "unknown",
-        tool: tool || "unknown",
-        ...serializeFailure(error, { fallbackCode: "HOST_EFFECT_FAILED", origin: "codex.host", operation: tool || "host.effect", resource: id || "unknown", fallbackOutcome: "unknown" }),
-      });
-    }
-  }
   const visibleKeys = new Set([
     "stage",
     "postCommandFailures",
@@ -270,15 +195,12 @@ async function codexDriverRunner(
     : "Codex route: every claw workflow and knowledge lifecycle/receipt operation must use the fixed code-mode driver. commandHints provide argv syntax only; do not run them directly in the shell.";
   const existingNotes = typeof visibleResult.notes === "string" ? visibleResult.notes.trim() : "";
   visibleResult.notes = existingNotes ? `${routeNote} ${existingNotes}` : routeNote;
-  if (goalRecovery) visibleResult.goalRecovery = goalRecovery;
-  if (hostEffectFailures.length) visibleResult.hostEffectFailures = hostEffectFailures;
   text(JSON.stringify(visibleResult));
   return visibleResult;
 }
 
 export function buildCodexDriverEnvelope(cliVersion: string): Record<string, unknown> {
-  const codec = fs.readFileSync(new URL("./errors.js", import.meta.resolve("@veewo/claw-core")), "utf8").replace(/^export /gm, "").replace(/^\/\/# sourceMappingURL=.*$/gm, "");
-  const source = "(() => {\n" + codec + "\n" + isCodexWorkflowArgv.toString() + "\nreturn " + codexDriverRunner.toString() + ";\n})()";
+  const source = "(() => {\n" + isCodexWorkflowArgv.toString() + "\nreturn " + codexDriverRunner.toString() + ";\n})()";
   return {
     ok: true,
     command: "codex.driver",

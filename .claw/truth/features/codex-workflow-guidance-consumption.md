@@ -4,38 +4,25 @@
 ## 当前行为
 
 - Codex adapter 应把 CLI 从 `workflowGuidance` 投影出的 stage-relevant contract 视为主合同，但 planning 自身现在负责计划质量，不再把 standalone `plan-review` 当成进入下一阶段的必经门。
-- 每次 claw plan mutation 都由固定 v19 code-mode driver 先消费 `hostActions`，再只向 Agent 返回当前阶段所需的 compact 字段，例如 `stage`、`planSummary`、`nextTask`、`commandHints`、`askUser`、`nextsteps`、`notes` 与需要时的 `completionRefresh`。每个 Codex batch invocation 都保留最终 mutation 的 workflow guidance；root `plan.done` 额外暴露 `planPath` 与 `achievement`，但普通 mutation 和 subplan parent-resume 不制造 terminal completion signal。
+- 固定驱动返回当前阶段的计划指引。Codex 不消费原生 Goal 或 Progress。
 - `workflowGuidance.nextsteps` is a host-neutral lifecycle contract: compact results for Codex, Cindy, and OpenCode preserve the same ordered steps for the same plan state. A host may add execution mapping, but must not filter, replace, or reinterpret those steps.
 - When a terminal mutation includes `knowledgeDispatch`, its required immediate dispatch is appended to the shared `nextsteps`; this instruction remains visible to every host even when the actual launcher is host-specific.
-- `packages/cli/src/codex-host-actions.ts` 的 `buildCodexHostActions()` 是 stateless CLI 与 process-backed session command service 的唯一 Codex host-action projector。它生成 native schema-v1 `update_plan`、`create_goal` 与 `update_goal`；每个 action envelope 只保留 `schemaVersion`、用于至多一次消费的 `id`、`tool` 与真实 host `input`。
-- Codex 对每个非空 `process.*` plan 输出完整 `update_plan` 投影；status change、`plan wait`、`plan resume` 与 recovery-only `plan sync` 也是明确同步边界。wait/discussing 保留同一任务投影，不引入 paused task status。每个 `end.*` 用 action id 后缀 `:clear_progress` 的唯一许可空数组清除 Progress；其余 `update_plan` 始终是完整数组而非增量 patch。
-- 恢复 active Codex plan 时，`SessionStart` 仍保持 host-tool-free：它只恢复 snapshot 并提示固定 driver 在继续工作前运行只读的 `claw plan sync`。`plan sync` 不修改 canonical plan；它只对 `process.active` plan 以 recovery resync 方式重建 workflow guidance，并经既有 `buildCodexHostActions()` / fixed code-mode driver 派发非空的完整 `update_plan` 投影。只有 effective project config 没有禁用 `goalMode` 时，该调用才额外派发 `create_goal`；`.claw/project-override.json` 的 `goalMode: false` 同样生效。零任务 plan 不派发空 `update_plan`。非 active plan 返回状态而不派发 host action；非 Codex host 不获得这些 action。该路径修复恢复期的 Goal Mode 和 host progress 缺口，而不把原生 host 调用放进 hook。
-- 当 plan 处于 `process.active` 时，`buildCodexPlanProjection()` 优先把实际标记为 `in_progress` 或 `subagent_running` 的 task 投影为 `in_progress`；只有不存在显式运行 task 时，才回退为首个非 `done` task。这样后续 task 先启动而前序 task 仍为 `pending` 时，host progress 仍与 canonical plan 同步。
+- 压缩恢复和终态交接见 [Codex 工作流边界](codex-fixed-host-closeout.md)。
 - Codex create 类 compact response 只在 `workflowGuidance.stage === "discussion"` 时返回完整 `plan`；返回完整 plan 时省略重复的 `planSummary`，其他阶段只保留紧凑摘要。该裁剪只影响 Codex 可见响应，不改变 canonical plan、非 Codex 输出或 host action 语义。
-- 当前 `packages/codex-adapter/skills/using-claw-kit/SKILL.md` 的 cold path 获取并校验完整 driver envelope，再以 `claw-kit:codex-driver:v19:s1` 缓存该 envelope；同线程后续 mutation 复用已验证 `source`。driver 只接受结构化 `argv: string[]`、`workdir` 与 timeout，且 `argv[0]` 仅允许 `plan`、`task` 或 `subplan`，禁止调用方传入 `claw` 或 `--host`。
-- v19 driver 把结构化 argv 编码为 UTF-16 hex，并只执行固定形状的 `claw codex invoke <hex>` shell command；CLI 解码、再次校验命令组与 host 参数，再内部追加 `--host codex` 并分派。driver 聚合 `output`、`stdout`、`stderr` 与 `text` 通道，优先识别完整成功 protocol object；若没有成功结果而识别到 CLI error envelope 的 `code` 与 `message`，则以 `claw mutation failed [CODE]: message` 终止，且不会消费 `hostActions`。
-- v19 driver 在运行时优先使用 `tools.shell_command({ command, workdir, timeout_ms })`；仅有 `tools.exec_command` 时使用 `tools.exec_command({ cmd, workdir, yield_time_ms })`。两者都不可用时，以明确的 command-execution capability 错误停止。CLI mutation 与 native host action 仍在同一次 code-mode 调用内完成，未引入 Agent 拼接命令、direct-call 或 split-call fallback。每个 plan、task 或 subplan mutation 的可见 `notes` 都附带固定 driver route 提醒：`commandHints` 只提供 argv 语法，不能直接在 shell 中执行；SessionStart 恢复的 prompt 同样显示该提醒。
+- 固定桥接通过 `claw codex driver` 取得可缓存的驱动，见 `.agents/skills/using-claw-kit/references/hosts/codex.md`。
 - DSH/Cindy 的 adapter worker 通过一个 direct 持久 CLI session 逐行取得 `schemaVersion: 1`、业务 `output`、原生 `hostActions`、提交后的 `postCommitEffects` 与可选 `knowledgeDispatch`；一次命令的 envelope 同时携带这些字段。`@veewo/claw-client` 已随 shared daemon 一起删除。当前 Codex code-mode surface 不能跨调用持有子进程，因此继续使用一次 mutation 一个轻量兼容 CLI 进程的 structured-invoke transport，不能把 DSH/Cindy 的持久会话能力误写成当前 Codex 已零进程调用。
 - `planSummary` 是聊天协作中可展示的紧凑计划状态；adapter 不应期待 render blocks、widget envelope、`claw plan app` 或 `claw plan render`。
 - code-investigation-first 可由 task shape 触发，不必等待 `workflowGuidance.delegateSubagents` 明确列出；普通项目 recall、Truth/ADR lookup 与历史上下文查询不是 researcher dispatch trigger。这只定义 guidance 的触发边界，不在本文重复拥有 researcher 的 agent type、派发、复用、等待或调查顺序。
 - researcher 的当前代码调查派发、相关同线程复用、窄 brief、阻塞等待与非递归合同统一由 `.claw/truth/features/codex-subagent-reuse.md` 拥有。
-- `workflowGuidance` 不再派发 Truth/ADR writer。completed plan、相邻 report 与 job snapshot 由 finalization executor 交给一次隐藏的 combined governance assignment；main agent 不在 closure 前自行读取材料或沉淀。
+- 终态返回 `knowledgeDispatch` 时，主 Agent 向一个隔离 worker 交接。
 - `workflowGuidance.delegateSubagents` 的历史 writer entries 已退出当前 lifecycle；该字段若用于其他 specialist，仍按 returned structured contract 消费。Codex `subagent` policy 使用的是 terminal mutation 顶层、由 fixed driver 保留的 `knowledgeDispatch`：main agent 只按 `preferReuse` 原生复用固定名 `knowledge_finalizer`，不存在时创建同名 worker，且不等待；这不是恢复旧 writer reuse 或 `workflowGuidance` dispatch。
-- `process.wait` 和 `process.discussing` 都是暂停型 guidance：cross-host `workflowGuidance.goalTool` 描述 `update_goal(status="blocked")`，Codex `buildCodexHostActions` 也消费这一 Goal 状态，同时保留非空 Progress 投影。Progress 与 Goal Mode 不耦合；等待或讨论不会清空 Progress，也不会产生虚构的 paused 状态。
-- 当 `workflowGuidance` 在从 `process.wait` 或 `process.discussing` 恢复后返回 `goalMode` 时，adapter 应把它当成 `on_resume_process_active` 的重新激活，而不是 `plan write` 阶段的首次 Goal Mode 授权。
+- `process.wait` 和 `process.discussing` 暂停执行。
 - `prepare.requirements` 阶段如果 `goal.text` 缺失，adapter 应先补 goal，再补其余 plan 字段；如果需求已经完整，补完后应立即把 `plan.status` 切到 `process.active`，而不是继续停留在 requirements。
 - 启用 planning 的 `claw plan create` 会先返回 `process.discussing`，并只预置一个同时承担讨论完成门与 activation 边界的 planning bridge；adapter append downstream tasks 时必须保留该 current template task。该 task 的 title 与 detail 都显示 effective planning skill，先区分执行指令与开放讨论，并只在 solution 引入 meaningful choice 时等待用户回应。`claw plan start` 提交 planning 结果后应用它的 `guidance.onPlanStart`，不从 task 标题、语言或数量推断 lifecycle。
-- `prepare.requirements` 不再返回 active goal 推荐；只有真正进入 `process.active` 后，host 才根据返回的 `goalTool` / `goalMode` 创建 thread goal。
-- adapter 不应在 `plan write` 时启动 thread goal；只有 plan 首次进入 `process.active`，并且 `workflowGuidance.goalTool.tool = create_goal` 且 `goalMode.setWhen = on_enter_process_active` 时，才应消费 active-entry goal 合同。
 - adapter 必须把“没有 `goal.text` 就不能进入 `process.active`”视为 harness hard gate，而不是可由 prompt 规避的建议。
-- `goalTool` 是 real-tool lifecycle 合同，不是冗余提示：
-  - `process.active.firstEntry` 与 `process.active.resumedActive` 使用 `create_goal(objective=goalTool.objective)`
-  - `process.wait` 与 `process.discussing` 使用 `update_goal(status="blocked")`，同时保留 Progress
-  - 每个 `end.*` 先清空 Progress，再使用 `update_goal(status="complete")`
 - 已恢复 session 的未完成 plan 现在是显式用户面 gate：当 `SessionStart` / recovered `workflowGuidance` 发现当前线程已有 unfinished plan 时，adapter 必须先告诉用户“线程里已经有未完成计划”，并询问是关闭当前 plan 还是继续推进它，然后才能开始无关的新工作；这条恢复期 gate 同时落在 `packages/core/src/workflow-guidance.config.json`、`packages/core/src/workflow-guidance.ts` 的 fallback recovered prompt、`packages/opencode-adapter/workflow-guidance.opencode.json`，以及 `packages/opencode-adapter/plugin/index.ts` 的 recovered prompt fallback / idle continuation 注入上。
 - `end.completed` closeout 现在明确保留同线程 claw continuity：plan 完成后除了收尾当前 closeout，下一项工作仍应留在同一个 `claw-kit` 线程里，并重新经 `using-claw-kit` 做 project-plan/direct-work 判断，而不是把 completed-plan closeout 当成退出 claw-kit 的边界。
 - 当 task guidance 走 `guidance.onDone` / `guidance.onDone.choices` 时，host 不能把 `done` 视为无上下文的纯状态切换；如果返回结果要求 `choiceId`，adapter 必须把该值沿着 `claw task done --choice` 或 `claw task edit --status done --choice` 的 route-aware completion path 原样传递，并接受 template-bound 校验失败。
-- core/CLI 仍生成 `goalTool` compatibility metadata 与 Codex `hostActions`，但 Codex Agent 不直接接收或执行 `goalTool`；固定 driver 在返回 stage-relevant result 前消费允许的 native host actions，所以 host 不需要从 prompt 文案反推 goal lifecycle。
 - `planning` 现在是唯一可见 plan-content skill，但只负责 requirements refinement 与 outcome-task quality；lifecycle 与 `workflowGuidance` 消费仍由 `using-claw-kit`、template metadata 和 CLI/adapter contract 拥有。详细 lifecycle owner 是 `.claw/truth/features/cli-guided-workflow.md`，本文只拥有 Codex consumption 边界。
 - `packages/codex-adapter/skills/planning/SKILL.md`、`packages/codex-adapter/skills/using-claw-kit/SKILL.md` 与相关 references 都应遵循同一 CLI-driven compact guidance 合同。
 
@@ -46,7 +33,7 @@
 - `packages/core/src/workflow-guidance.ts`
 - `packages/cli/src/cli.ts`
 - `packages/cli/src/codex-driver.ts`
-- `packages/cli/src/codex-host-actions.ts`
+- `packages/core/src/integration-contract.ts`
 - `packages/cli/src/command-service.ts`
 - `packages/core/src/session-contract.ts`
 - `packages/codex-adapter/references/workflow-guidance-consumption.md`

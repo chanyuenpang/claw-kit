@@ -71,7 +71,7 @@ When memory embedding or GitNexus is enabled, `claw context` adds optional `sear
 - `gitnexus`
   - enables GitNexus-related closeout behavior
 - `goalMode`
-  - suppresses `goalMode` guidance when set to `false`
+  - Codex keeps native Goal mode off regardless of this shared setting.
 - `knowledgeWriter.model`
   - optional Codex SDK model override; `null` uses the SDK default
 - `knowledgeWriter.reasoningEffort`

@@ -6,8 +6,8 @@ Use the Codex adapter only in an actual Codex plugin session, not merely because
 the model is GPT/Codex. Consume SessionStart recovery before creating any plan.
 When a session-bound plan is recovered, first record any explicit user goal
 change/replacement/cancellation, then follow its current guidance. Do not run a
-ceremonial `plan sync`; the fixed driver consumes real Host effects on the
-business operation that produces them.
+ceremonial `plan sync`. Recovery uses the active plan binding. Root completion
+clears that binding, so dispatch a returned `knowledgeDispatch` immediately.
 If the startup snapshot is unavailable, invoke the bridge below with
 `argv: ["context"]` and consume its recovery result before continuing. Never
 create a second root plan to probe for existing work.
@@ -22,7 +22,7 @@ code mode and change only `argv`, `workdir`, and `timeout_ms`; supply `pluginRoo
 workflow operations, or `knowledge materials --source-session-key … --source-plan …`
 for source evidence and writer templates. It excludes the `claw` executable and `--host`, and
 keeps every user value as a separate array item. The cached CLI driver validates
-results, consumes native host actions exactly once, and returns only
+results and returns only
 stage-relevant plan fields and the complete knowledge business result.
 
 Read-only `claw search --query "<topic>"` and standalone static authoring
@@ -32,7 +32,7 @@ not accept them. This does not permit a shell fallback for plan mutations.
 
 ```javascript
 async function runClawPlanMutation({ argv, workdir, pluginRoot, timeout_ms = 30000 }) {
-  const cacheKey = "claw-kit:codex-driver:v28:s1";
+  const cacheKey = "claw-kit:codex-driver:v29:s1";
   const pluginVersion = "0.2.79.0";
   const fetchEnvelope = async () => {
     const raw = typeof tools.shell_command === "function" ? await tools.shell_command({ command: "claw codex driver", workdir, timeout_ms })
@@ -72,9 +72,9 @@ registration. A material-read failure is a visible diagnostic, not an empty
 conversation or permission to fabricate an outcome.
 
 ## Hard boundaries
-- Run every supported workflow and knowledge operation through the code-mode bridge without splitting host calls, reconstructing `hostActions` or `goalTool`, or repeating canonical transitions as compensation. Goal/effect failures remain visible but never authorize replaying the canonical mutation. Preserve startup/transport diagnostics and never resend an outcome-unknown mutation.
+- Run every supported workflow and knowledge operation through the code-mode bridge. Preserve startup and transport diagnostics. Never replay a committed or outcome-unknown mutation.
 - Codex has no direct-call fallback: every supported plan mutation goes through the bundled code-mode consumer.
-- Goal-state inspection belongs only to the fixed driver or bundled consumer program; the agent must never call `get_goal` separately.
+- Codex uses Claw plans without native Goal or progress tools. Do not call them or emulate native effects. Knowledge handoff remains required.
 - Edit canonical plan state only through claw commands supplied or permitted by returned guidance.
 - If code mode, the driver, or a required host tool is unavailable, skip the claw workflow and continue the user's task directly; do not substitute an unsupported plan mutation.
 - Keep claw harness mechanics out of normal thread replies unless the user asks about them or they are necessary to explain a blocker or result.

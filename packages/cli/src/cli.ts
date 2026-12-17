@@ -3053,11 +3053,7 @@ function buildSessionStartAdditionalContext(
   const activeWorkflow = context.activeWorkflow as JsonRecord | undefined;
   if (activeWorkflow) {
     const prompt = buildRecoveredWorkflowAdditionalContext(activeWorkflow, versionSyncPrompt, effectiveHost);
-    const recoverySyncPrompt = resolveHostIntegrationProfile(effectiveHost)?.providesActiveWorkflowRecovery === true && activeWorkflow.planStatus === "process.active"
-      ? "Run `claw plan sync` once through the fixed Codex driver to reconcile the root-plan Goal. If sync fails, report the diagnostic and continue the recovered workflow; do not retry a mutation or block the task on Goal projection maintenance."
-      : "";
-    const promptWithSync = recoverySyncPrompt ? `${prompt}\n${recoverySyncPrompt}` : prompt;
-    const promptWithSearch = searchGuidance ? `${promptWithSync}\n${searchGuidance}` : promptWithSync;
+    const promptWithSearch = searchGuidance ? `${prompt}\n${searchGuidance}` : prompt;
     return runtimeErrorPrompt ? `${runtimeErrorPrompt}\n\n${promptWithSearch}` : promptWithSearch;
   }
 
@@ -3459,14 +3455,11 @@ function compactPlanCommandResult(
         ? completionRefresh.taskRetention.archivedCurrentTask.archivedPlanPath
         : undefined;
     const resolvedPlanPath = archivedPlanPath ?? result.planPath;
-    // Codex and DSH share the compact Goal protocol. DSH additionally consumes
-    // plan-progress actions inside the claw_run tool's execute.
     const integration = resolveHostIntegrationProfile(effectiveHost);
-    // Session scope changes workflow storage and knowledge accumulation only;
-    // hosts that consume native plan/goal effects still receive hostActions.
-    const hostActionsResult = integration?.consumesPlanGoalEffects === true;
+    // Keep the Codex driver's compact stage and plan fields independent of native effects.
+    const compactWorkflow = effectiveHost === "codex" || integration?.consumesPlanGoalEffects === true;
     const cindyResult = integration?.omitsCompactNotes === true;
-    const hostActions = hostActionsResult ? buildCodexHostActions(result, {
+    const hostActions = integration?.consumesPlanGoalEffects ? buildCodexHostActions(result, {
       forceProjectionSync,
       actionIdPrefix: command === "plan.sync" ? `plan.sync:${createHash("sha256").update(result.planPath).digest("hex").slice(0, 16)}` : undefined,
       includeLightweightProcessProgress: integration?.consumesPlanProgress === true,
@@ -3479,7 +3472,7 @@ function compactPlanCommandResult(
     const includePlan = Boolean(
       (command === "plan.create" || command === "subplan.create")
       && result.plan
-      && (!hostActionsResult || result.workflowGuidance.stage === "discussion"),
+      && (!compactWorkflow || result.workflowGuidance.stage === "discussion"),
     );
     const achievement = result.planStatus === "end.completed" && result.plan
       ? {
@@ -3504,11 +3497,11 @@ function compactPlanCommandResult(
       ...(result.workflowGuidance.transition ? { transition: result.workflowGuidance.transition } : {}),
       ...(achievement ? { achievement } : {}),
       ...(knowledgeDispatch ? { knowledgeDispatch } : {}),
-      ...(!hostActionsResult && result.previousPlanStatus ? { previousPlanStatus: result.previousPlanStatus } : {}),
+      ...(!compactWorkflow && result.previousPlanStatus ? { previousPlanStatus: result.previousPlanStatus } : {}),
       ...(hostActions.length ? { hostActions } : {}),
-      ...(!hostActionsResult && result.changedTaskIds?.length ? { changedTaskIds: result.changedTaskIds } : {}),
-      ...(!hostActionsResult && result.appendedTaskIds?.length ? { appendedTaskIds: result.appendedTaskIds } : {}),
-      ...(hostActionsResult ? { stage: result.workflowGuidance.stage } : {}),
+      ...(!compactWorkflow && result.changedTaskIds?.length ? { changedTaskIds: result.changedTaskIds } : {}),
+      ...(!compactWorkflow && result.appendedTaskIds?.length ? { appendedTaskIds: result.appendedTaskIds } : {}),
+      ...(compactWorkflow ? { stage: result.workflowGuidance.stage } : {}),
       nextsteps,
       ...(result.workflowGuidance.nextTask ? { nextTask: result.workflowGuidance.nextTask } : {}),
       ...(result.workflowGuidance.notes?.trim() && !cindyResult
@@ -3526,8 +3519,8 @@ function compactPlanCommandResult(
             failedOperation: result.operationChain.failedOperation,
           }
         : {}),
-      ...(!hostActionsResult && !cindyResult && result.workflowGuidance.goalMode ? { goalMode: result.workflowGuidance.goalMode } : {}),
-      ...(!hostActionsResult && !cindyResult && result.workflowGuidance.goalTool ? { goalTool: result.workflowGuidance.goalTool } : {}),
+      ...(!compactWorkflow && !cindyResult && result.workflowGuidance.goalMode ? { goalMode: result.workflowGuidance.goalMode } : {}),
+      ...(!compactWorkflow && !cindyResult && result.workflowGuidance.goalTool ? { goalTool: result.workflowGuidance.goalTool } : {}),
       ...(includePlan && result.plan ? { plan: result.plan } : {}),
       // Cindy's Ghost card is a Host-owned projection.  It needs the
       // canonical task list to render its expandable Todo view, but that
@@ -3543,7 +3536,7 @@ function compactPlanCommandResult(
             },
           }
         : {}),
-      ...(!hostActionsResult || !includePlan ? { planSummary } : {}),
+      ...(!compactWorkflow || !includePlan ? { planSummary } : {}),
     };
 }
 

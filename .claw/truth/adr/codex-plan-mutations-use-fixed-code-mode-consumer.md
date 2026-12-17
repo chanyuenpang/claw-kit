@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Codex 的 claw plan mutation 会同时产生 CLI JSON 和需要调用原生 host tools 的 `hostActions`。如果让 Agent 在 `hostActions`、`workflowGuidance.goalTool` 和分离 host 调用之间自行选择，action 顺序、幂等性、字段投影和 Goal Mode 调用次数都会依赖临场判断。
+此前驱动还负责原生工具投影。以下历史验收说明了旧协议的复杂性。当前 Codex 只需向 CLI 提交一次操作并返回实际结果。
 
 `0.1.75` 的真实验收进一步确认，普通 `plan.edit`、`wait`、`resume` mutation 返回保持精简：未出现 `hostActions`、`goalTool`、`nextsteps`、`notes` 或 `protocol` 噪声字段；driver cold/warm 两次获取保持 `driverVersion=3`、`cacheKey=claw-kit:codex-driver:v3:s1` 与同一 SHA，未发生命令重试。
 
@@ -26,23 +26,10 @@ Codex adapter 的所有 claw plan mutations 只走固定的单调用 code-mode c
 
 - Agent 只向 `runClawPlanMutation` 提供结构化 `argv: string[]`、working directory 和 timeout，不拼接 shell command，也不解释或手写 action dispatch。argv 只允许 `plan`、`task`、`subplan` group，并拒绝调用方提供 `claw` 或 `--host`。
 - driver 把 argv 编码为 UTF-16 hex，并只运行固定形状的 `claw codex invoke <hex>`；CLI 解码并再次校验后内部追加 `--host codex`。driver 聚合支持的文本通道，优先接受同时满足 `ok: boolean` 与 `command: string` 的完整成功 protocol object；没有成功结果但发现结构化 CLI error envelope 时，必须保留其 `code`/`message` 作为失败原因，并且不得消费 host action。
-- consumer 解析 CLI JSON，并按返回顺序消费 `hostActions`；每个 action 按 `id` 至多成功执行一次。
-- `hostActions` 是 Codex 唯一的 host 执行源。`workflowGuidance.goalTool` 继续作为 core 和其他 host 的兼容合同存在，但 Codex 不解释、不执行，也不据此补建或重试 action。
-- schema v1 action envelope 只保留 `schemaVersion`、作为至多一次消费键的 `id`、`tool` 与真实 host `input`。`sourceEventId`、`meta.reason` 与 `meta.allowOverwrite` 没有 Codex consumer，因此不再输出；不为这次兼容精简引入 schema v2。
-- consumer 只白名单调用 `update_plan`、`create_goal` 和 `update_goal`，且只把经过验证的 `input` 投影给 host tool。action envelope 的最小字段不改变工具白名单、顺序、幂等或 fail-closed 边界。
-- `packages/cli/src/codex-host-actions.ts` 是 stateless CLI 与 process-backed session command service 的唯一 host-action projector；两条入口不得复制 plan/Goal 投影规则。
-- consumer 语义变更必须同时 bump versioned driver/cache identity，避免同线程继续复用旧 source；本次 Goal-action 幂等变更以 v5 bump 落地。当前具体 identity 由 `../features/codex-workflow-guidance-consumption.md` 唯一拥有。
+- 以 [Codex Goal 决策](codex-goal-mode-thread-contract.md) 为准。驱动不查询或调用原生 Goal，也不执行 `update_plan`。
 - command-execution capability 必须由 driver 在运行时从注入的 `tools` object 解析：可用时使用 `shell_command({ command, workdir, timeout_ms })`，否则使用 `exec_command({ cmd, workdir, yield_time_ms })`；两者都不可用时，以明确的 unsupported-command-execution error 失败。bridge 不得从 OS、Codex version、environment variables 或 Agent 提供的 tool name 推断该能力。此选择同时适用于获取 driver 的 bootstrap 与返回的 driver source；任一语义变化都要求新的 driver/cache identity。
-- bridge 的安全压缩路线是 cold path 保留完整 bootstrap 和兼容性校验；校验成功后只缓存已验证的 `source`，让同线程后续 mutation 通过约 4–6 行 hot path `eval` 并调用 runner。当前 skill 仍缓存完整 envelope 并复用同一个 wrapper，这项压缩尚未实现。
-- hot path 发现缓存缺失或版本不兼容时，只能重新进入完整 bootstrap，或以 `bootstrap required` 一类明确错误 fail closed；不能运行未验证 source、手工解释 `hostActions`，也不能把 CLI mutation 与 native host action 改成两个调用。
-- v4 曾只扩大 `plan.done` 的可见终结字段：`planPath`、`nextsteps` 与 `achievement`；v5 保留这些 compact-result 语义，并加入固定程序内的 Goal-action 幂等检查。普通 mutation 仍保持精简，subplan done 恢复 parent 时因为没有 root terminal `achievement` 而不会制造终结成就。
-- Goal action 继续使用 schema-v1 原生命令，不引入 `ensure_goal` pseudo-action，也不匹配 host error text。只有固定 driver 可以在 action 紧前方调用 `get_goal`；Agent 禁止单独检查 Goal 状态。
-- CLI 只按 mutation 提交后的 plan 状态路由 host actions：每个非空 `process.*` plan 投影完整 Progress；`process.wait` / `process.discussing` 发出 `update_goal(status="blocked")`；进入或恢复 `process.active` 按既有合同发出 `create_goal`；每个 `end.*` 先以 `:clear_progress` action-id 输出 `update_plan({ plan: [] })`，再发出 `update_goal(status="complete")`。
-- consumer 逐条执行 CLI 返回的 action；每个 `create_goal` / `update_goal` 紧前方读取 Goal snapshot。`create_goal` 遇到任何 nonterminal Goal 时保留它、返回可见 recovery note 并将 action 记为已消费；只有不存在 nonterminal Goal 时才创建新 Goal。`update_goal(status="blocked")` 只允许从 active 状态执行，`update_goal(status="complete")` 允许从 active 或 blocked 状态执行；缺失、已 complete、未知或其他不匹配状态都作为 no-op。恢复 active plan 时，SessionStart 要求固定 driver 运行一次 `plan sync`，该调用恢复 progress projection，并仅在 Goal 缺失时创建 Goal；resume 的 canonical transition 不得重放。
-- 未知 `schemaVersion`、未知 tool 或不兼容 input 一律 fail closed。已知且已通过 input 校验的 host tool 若未注入或调用失败，固定 driver 返回通用 `{ id, tool, message }` `hostEffectFailures` 并继续后续 effect；它不回滚 canonical mutation、不会重放 action，也不写入 plan。Codex 不提供 direct-call 或 split-call fallback。
-- `packages/codex-adapter/skills/using-claw-kit/SKILL.md` 内嵌固定 `runClawPlanMutation` driver，以便在 isolate 内直接执行；`packages/cli/src/codex-driver.ts` 是当前 source contract，并由 source SHA snapshot 强制 driver/cache identity 随序列化语义变化升级。旧的 `packages/codex-adapter/scripts/code-mode-host-action-consumer.mjs` 只保留为 repository test oracle，不进入 plugin payload。
+- 使用 `.agents/skills/using-claw-kit/references/hosts/codex.md` 中的固定桥接。保留阶段提示、诊断和适用的知识派发，不重放已提交或结果未知的操作。
 - DSH/Cindy adapter worker 的 direct 持久 session 每次命令使用 schema-v1 envelope 接收 `output`、`hostActions`、`postCommitEffects` 与可选 `knowledgeDispatch`；已删除的 `@veewo/claw-client` 不再提供程序化入口。当前 Codex code-mode 不能跨调用持有子进程，因此仍用 structured-invoke compatibility transport，每次 mutation 启动一个轻量 CLI 进程。
-- Goal lifecycle 变更发布前必须用未发布的本地构建通过真实 Host wait→active 验收：wait 后 Goal 为空，resume 后新 Goal 在跨调用结算后仍保持 active；单元合同测试不能替代该门禁。
 
 ## Alternatives
 
@@ -74,21 +61,11 @@ Codex adapter 的所有 claw plan mutations 只走固定的单调用 code-mode c
 
 ## Consequences
 
-- Codex 的计划镜像和 Goal Mode 生命周期由 CLI 投影的同一组 `hostActions` 驱动，避免 `goalTool` 造成第二次调用。
-- action 的 schema、顺序、幂等性、input 边界和 tool 白名单成为可测试的程序合同，不再依赖 Agent 判断。
+- 原生工具可用性不影响 Codex 计划推进。
 - structured argv、固定 invoke command 与 CLI 侧二次校验移除了 Agent-controlled shell quoting 和 host injection；protocol parser 不会把 shell diagnostics 中任意花括号误当 mutation result。
-- stateless CLI 与 session command service 共享同一个 host-action projector；Node adapter 得到原生 envelope，而 Codex code mode 保留兼容 transport。两者共享语义，但不虚构 Codex 已拥有持久 socket。
-- schema-v1 envelope 删除无人消费的事件与策略 metadata，保留 `id` 的至多一次语义和原生 host `input`；兼容精简不需要新增 schema 版本，也不改变 consumer 实现边界。
-- Goal action 的目标状态幂等性由固定程序拥有：设置 Goal 不覆盖任何 nonterminal Goal，而是在没有 nonterminal Goal 时才创建；`blocked` 只从 active 进入，`complete` 可从 active 或 blocked 进入，已关闭、不存在、未知或其他不匹配状态不会被重复转换。恢复 active plan 的 `plan sync` 同时恢复 progress projection。所有路径都保留 action-id 至多一次语义。
-- plan-status router 消除 Goal 桥接对 Agent 所见历史状态、错误文本和补偿判断的依赖；source 与 versioned cache 中的 consumer/driver 必须保持该合同一致。
-- app-server 的 Goal/MCP 能力不改变当前 owner：在公开协议出现客户端 plan setter、或 claw 成为连接当前 UI thread 的原生客户端之前，`update_plan` 继续由 agent 触发的固定 code-mode consumer 执行。
-- wait/discussing 会保留 Progress 并阻塞 Goal；每个 terminal end 状态才清空 Progress 并完成 Goal。
-- 真实 Host lifecycle 成为 Goal action 发布门禁，避免仅靠 mock 或单元测试批准宿主时序错误。
-- 合同不兼容会显式停止；已知可选 host tool 不可用会作为可见的通用 effect failure 返回，调用方可在需要 UI 恢复时显式运行 `plan sync`，但不得静默重放原 mutation。
+- 其他宿主继续依各自 profile 消费投影。
 - command execution 兼容已支持的 host-tool variants，不把 adapter 绑定到单一 Codex tool name；不受支持的 host 仍须在任何 CLI mutation 或 host-action dispatch 前失败。
 - `exec_command` 不能复用 `shell_command` 的参数名称；bootstrap 与 driver source 都须将 timeout 投影为 `yield_time_ms`。v9 修复了该参数投影，当前 structured-argv/source-SHA 合同使用 v10 driver/cache identity。
-- 内嵌 driver 与独立 source contract 必须通过合同测试保持语义一致。
-- cold/hot path 分层允许后续 mutation 减少重复样板，同时把信任建立、版本/schema 校验与 fail-closed 边界保留在首次 bootstrap；落地前不得把该预期收益描述成当前行为。
 - v4 引入的终结字段过滤继续让 Codex 能直接呈现 root completion，同时不把完整 CLI result 或其他 mutation 的内部字段暴露给 Agent；CLI completion shape 的 owner 仍是 `.claw/truth/adr/cli-guided-plan-lifecycle.md`。
 
 ## Search Terms

@@ -74,7 +74,10 @@ export function readSourceKnowledgeMaterials(input: {
     } catch (error) {
       conversationStatus = "unavailable";
       diagnostic = serializeFailure(error, { fallbackCode: "REPORT_COLLECTOR_UNAVAILABLE", operation: "knowledge.materials", origin: input.host });
-    } finally { try { fs.rmSync(staging, { force: true }); } catch { /* Do not mask the source reader result with disposable cleanup. */ } }
+      // A successful rename consumes staging. Windows Node can abort in rmSync
+      // on a missing Unicode path, before the CLI writes the materials result.
+      try { fs.unlinkSync(staging); } catch { /* The collector may not have created a file. */ }
+    }
   }
   return { ok: true, command: "knowledge.materials", sourceSessionKey: input.sourceSessionKey,
     sourcePlanPath: planPath, sourcePlan, startedAt, endedAt, reportPath, templatePath, assignmentsPath,

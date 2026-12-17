@@ -10,9 +10,7 @@ const SUPPORTED_HOST_SET = new Set<string>(SUPPORTED_CLAW_HOSTS);
 /**
  * Hosts whose CLI output carries the versioned `hostActions` protocol
  * (`schemaVersion: 1`, tools `update_plan` / `create_goal` / `update_goal`).
- * The Codex adapter consumes them through its fixed code-mode driver; the DSH
- * adapter consumes them inside the `claw_run` tool's execute (same schema, no
- * envelope needed).
+ * DSH consumes these inside claw_run. Codex only consumes workflow guidance.
  */
 export function isHostActionsHost(host: ClawHost | undefined): boolean {
   return resolveCoreHostIntegrationProfile(host)?.consumesPlanGoalEffects === true;

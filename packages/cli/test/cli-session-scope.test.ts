@@ -242,17 +242,14 @@ test("DSH session workflows retain Todo and Goal host actions", async () => {
   runClaw(["session", "clean"], root, env);
 });
 
-test("Codex session plan retains host actions but skips knowledge side effects", async () => {
+test("Codex session plan skips host actions and knowledge side effects", async () => {
   const root = createFixture("session-scope-completion");
   const runtimeDir = createFixture("session-scope-completion-runtime");
   const env = { CODEX_THREAD_ID: "thread-session-completion", CLAW_SESSION_RUNTIME_DIR: runtimeDir };
   const created = await legacySession("Session completion", root, env, "codex");
   const planPath = String(created.planPath);
   const activated = runClaw(["plan", "edit", "--status", "process.active", "--host", "codex"], root, env);
-  assert.deepEqual(
-    (activated.hostActions as JsonRecord[]).map((action) => action.tool),
-    ["create_goal"],
-  );
+  assert.equal(activated.hostActions, undefined);
 
   const plan = JSON.parse(fs.readFileSync(planPath, "utf-8")) as { tasks: Array<{ id: number }> };
   let closeoutGuidance: JsonRecord | undefined;
@@ -271,10 +268,7 @@ test("Codex session plan retains host actions but skips knowledge side effects",
   assert.equal((completed.nextsteps as string[]).some((step) => step.includes("update_goal")), false);
   assert.deepEqual(closeoutGuidance?.commandHints, ["claw plan done"]);
   assert.equal((closeoutGuidance?.nextsteps as string[]).some((step) => /retrospective|key-decision/i.test(step)), false);
-  assert.deepEqual(
-    (completed.hostActions as JsonRecord[]).map((action) => action.tool),
-    ["update_goal"],
-  );
+  assert.equal(completed.hostActions, undefined);
 
   const sessionRoot = path.dirname(path.dirname(path.dirname(planPath)));
   assert.equal(fs.existsSync(path.join(sessionRoot, "runtime", "knowledge-sessions")), false);

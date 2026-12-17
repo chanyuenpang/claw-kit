@@ -45,15 +45,10 @@ Accepted
 - subplan 完成并恢复 parent 时复用同一 `plan.done` 命令，但返回 parent 的 status、`planPath` 与 next task，且不返回 terminal `achievement`。这样 child closeout 不会被误呈现为整个 workflow 的终结成就。
 - `claw plan start --requirements <text> --acceptance <criterion> --add-task <title> --detail <text>` 是原子 planning-result commit 入口：它默认作用于 session-bound 当前 plan/subplan，在一次序列化 mutation 中补齐计划、追加业务 tasks，并按 current task 的 template `guidance.onPlanStart` 完成 task 与状态转换；既有双 lifecycle-task plan 只保留为历史证据，不再由标题/shape heuristic 识别
 - 原子结果使用 `schemaVersion = 1` 的 plan events；一次 mutation 共享 `mutationId`，每个事件有唯一 `eventId` 并记录 `commandSource`
-- CLI plan state 继续是 canonical source；Codex adapter 单向消费幂等 `hostActions` 以同步 host progress 与 Goal Mode，OpenCode 直接消费其 host-specific guidance；invocation host 的解析、投影与 worker 路由见 `invocation-host-handling.md`，不把 host 状态反向写成第二份所有权
-- schema 兼容的 Codex `update_plan` host action 默认在现有单次 code-mode 调用内自动消费，不再要求 Agent 把 CLI payload 搬运到第二次 host tool 调用
-- Codex `update_plan` 只在 mutation 前后的完整 host plan 投影发生变化时生成；metadata-only、detail-only 或其他不改变投影的 mutation 不重复同步。只要 action 被生成，`input.plan` 仍必须是完整 plan 数组，不改成增量 patch
+- CLI plan state 是唯一计划事实来源。Codex 固定驱动返回阶段指引，详见 [Codex Goal 决策](codex-goal-mode-thread-contract.md)。
 - Codex create 类 compact response 只在 discussion 阶段返回完整 `plan`，并在返回完整 plan 时省略重复的 `planSummary`；其他阶段只返回紧凑摘要。该字段裁剪不改变 canonical plan 或非 Codex surface
-- 自动 consumer 是 code-mode 调用中的固定程序；内嵌 driver 是 Codex 实际执行面，独立 bundled consumer 是可测试 source contract。具体实现与二者一致性由 `codex-plan-mutations-use-fixed-code-mode-consumer.md` 唯一拥有
 - workflow guidance 字段原子迁移为 `commandHints`，不接受 legacy `recommendedCommands` alias，也不双写或提供 fallback。`commandHints` 只用于降低未来 CLI mutation 的语法记忆与检索成本，不定义当前下一步，也不要求立即执行；stage 与 current task 拥有当前工作语义，code-mode 同调用消费则是独立的 adapter 执行合同
-- 所有 `hostActions` 固定使用 `schemaVersion = 1`；action envelope 的最小字段与 Codex-only consumer 边界由 `codex-plan-mutations-use-fixed-code-mode-consumer.md` 唯一拥有，本 ADR 不再为 `meta` 或事件字段建立第二份合同
-- consumer 按 CLI 返回顺序和 action id 至多消费一次；CLI mutation 成功后若 host action 失败，只重试对应 action，不回滚 canonical CLI plan state
-- 历史设计曾允许同调用消费不可用时退回分离 host tool 调用；当前 Codex 合同已由 `codex-plan-mutations-use-fixed-code-mode-consumer.md` 收敛为 fail closed，不再提供 direct-call 或 split-call fallback。正确性仍不依赖 `PostToolUse` hook。
+- 已提交的计划不能因后续宿主操作失败而重放。
 - 既有 `claw plan create`、`claw plan edit` 与 `claw plan done` 保持兼容；`plan start` 是新增的短路径，不替换显式恢复和 legacy lifecycle surface
 - plan/task 批处理采用按 argv 从左到右的 mutation chain：整条 chain 先做语法预校验，语法错误零提交；语义执行逐步持久化，在首个失败处停止，并保留此前成功 operation。
 - chain 中间步骤不生成 lifecycle side effect；`workflowGuidance`、completed-task 事件、session binding、completion hooks、plan mirror 与 Goal action 仅根据 chain 初始和最终 plan 状态归约一次。
@@ -84,12 +79,7 @@ Accepted
 - 因而这份 ADR 的 durable 含义不是单独继续压缩 legacy `plan write`，而是保持 `plan create -> process.discussing -> process.active` 作为最显眼、最连续的 project-plan 生命周期，避免被并列 surface 稀释
 - 由于 planning contract 已合并，active skill surface 应避免再保留 `plan-workflow`、`plan-review` 一类独立可见入口来分散主线
 - 固定 Windows low / medium / high 配对 A/B 中，legacy path P50 为 `902.79ms`，atomic path P50 为 `385.06ms`，改善 `57.35%`；计入 create-time recall 后，首个业务动作前的管理命令从 `6` 降到 `3`
-- versioned events 与幂等 `hostActions` 让 Codex adapter 自动同步不需要双向协调，也保留手动 CLI 与旧入口的恢复能力
-- `update_plan` 的单次 code-mode consumer 把配对样本的中位耗时从 5577ms 降至 765ms，并消除人工 payload 搬运；这支持把自动消费设为默认编排，而不是改变 CLI mutation 语义
-- tool 白名单和参数投影限制自动化边界，避免把 CLI 返回中的策略或说明字段未经验证地传给 host tool
-- host 同步失败与 canonical plan mutation 解耦后，恢复动作只需重放幂等 host action，不会因 host surface 瞬时失败撤销已经提交的计划状态
-- `schemaVersion = 1` 保持兼容，最小 action envelope 让 adapter 只验证和消费真实 host 参数；无人消费的事件与策略 metadata 不再形成第二份响应负担
-- 以完整投影的净变化作为 `update_plan` 门禁，减少 metadata-only、detail-only 与普通完成 mutation 的 host 双写；完整数组合同仍保证 Codex plan mirror 不依赖增量 patch 合并语义
+- 早期 `update_plan` 消费实验仅用于理解单次调用设计。当前 Codex 无原生投影。
 - discussion 阶段的完整 plan 与其他阶段的紧凑 `planSummary` 形成互斥投影，避免 Codex create response 同时携带两份等价计划状态
 - action id、返回顺序与至多一次语义仍定义 host-action 恢复边界；历史分离消费路径已被后续固定 consumer 决策取代，CLI plan 的 canonical ownership 不变
 - 固定 runtime consumer 已成为当前正确性边界；它不依赖 hook 时序，并由内嵌 driver 与 bundled source contract 的一致性测试保护

@@ -238,9 +238,8 @@ export function buildGoalModeObjective(planGoal: string): string {
 }
 
 /**
- * Keep lightweight default plans out of host-level Progress projection. Goal Mode
- * is governed solely by the effective `goalMode` setting, so even a one- or
- * two-task default plan still creates or restores its Codex Goal.
+ * Keep lightweight default plans out of host-level Progress projection.
+ * Native Goals depend separately on host support and the effective goalMode setting.
  */
 export function shouldUsePlanHostIntegration(plan: Pick<PlanDocument, "tasks" | "templateFile" | "templateId" | "parentPlan">): boolean {
   return Boolean(plan.parentPlan)
@@ -359,7 +358,7 @@ export async function buildPlanWorkflowGuidance(params: {
   taskName: string;
   planFile: string;
   plan: PlanDocument;
-  /** The root plan that owns the Codex thread Goal. Progress remains plan-owned. */
+  /** The root plan that owns the thread Goal on supported hosts. */
   goalPlan?: PlanDocument;
   /** Effective config for goalPlan; a child template must not change root Goal policy. */
   goalProjectConfig?: ProjectConfig | null;
@@ -401,7 +400,7 @@ export async function buildPlanWorkflowGuidance(params: {
   const hasAppendedTasks = (appendedTaskIds?.length ?? 0) > 0;
   const hasCompletedTasks = (completedTaskIds?.length ?? 0) > 0;
   // Goal Mode and the visual Progress projection have separate contracts:
-  // goalMode creates/restores the durable Codex Goal for every active plan,
+  // supported hosts can project a native Goal for every active plan,
   // while lightweight default plans deliberately omit the Progress UI.
   const goalPlan = params.goalPlan ?? plan;
   const standardHostless = isStandardHostless(params.host);
@@ -554,9 +553,7 @@ export async function buildPlanWorkflowGuidance(params: {
             ? "process.activeTask"
             : "process.default";
       const template = renderStateTemplate(templateKey, vars);
-      // Reconcile Goal state after every active plan mutation.  The fixed Codex
-      // driver makes this idempotent by retaining an already-active Goal, while
-      // recreating one that was lost or ended between mutations.
+      // Hosts with native Goals can reconcile them after active plan mutations.
       const shouldEnsureActiveGoal = goalModeEnabled
         && hasGoal
         && !suppressGoalFields

@@ -69,7 +69,7 @@ const LEGACY_PLAN_STATUS_MAP: Record<LegacyPlanStatus, PlanStatus> = {
 const PLAN_TASK_STATUSES: PlanTaskStatus[] = ["pending", "in_progress", "subagent_running", "done", "blocked"];
 
 /**
- * Resolve the plan that owns the single Codex thread Goal. A session may focus
+ * Resolve the plan that owns the thread Goal on supported hosts. A session may focus
  * a descendant subplan, but its Progress projection must not change the root
  * task objective. This is deliberately derived from canonical storage rather
  * than copied into a child plan or the session registry.
@@ -1507,7 +1507,7 @@ function buildActivationTaskDetail(params: {
   planGoal: string;
 }): string {
   const { baseDetail, goalModeDetail, host, goalModeEnabled, planGoal } = params;
-  if (!goalModeEnabled) {
+  if (!goalModeEnabled || host === "codex") {
     return baseDetail;
   }
   if (resolveHostIntegrationProfile(host)?.usesGoalObjectiveInTaskDetail === false) {

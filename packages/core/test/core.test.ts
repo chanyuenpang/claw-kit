@@ -3064,7 +3064,7 @@ test("plan edit process.wait guidance pauses goal mode and points resume back to
     cwd: root,
     taskName: "demo-task",
     planStatus: "process.wait",
-    host: "codex",
+    host: "dsh",
   });
 
   assert.equal(paused.planStatus, "process.wait");
@@ -3106,7 +3106,7 @@ test("plan edit process.discussing guidance pauses goal mode and waits for discu
     cwd: root,
     taskName: "demo-task",
     planStatus: "process.discussing",
-    host: "codex",
+    host: "dsh",
   });
 
   assert.equal(discussing.planStatus, "process.discussing");
@@ -3148,7 +3148,7 @@ test("resuming from process.wait to process.active re-emits goal mode guidance",
     cwd: root,
     taskName: "demo-task",
     planStatus: "process.active",
-    host: "codex",
+    host: "dsh",
   });
 
   assert.equal(resumed.planStatus, "process.active");
@@ -3650,7 +3650,7 @@ test("standard hostless guidance never asks for native Goal or Progress tools", 
   assert.match(steps[3].workflowGuidance.nextsteps[0], /^1\. Complete the required main-agent knowledge closeout now/);
 });
 
-test("end.completed emits complete goal tool guidance", async () => {
+test("Codex end.completed returns closeout guidance without a native Goal", async () => {
   const root = createFixture("end-completed-goal-tool");
   await writePlan({
     cwd: root,
@@ -3683,14 +3683,10 @@ test("end.completed emits complete goal tool guidance", async () => {
     "1. Finish any remaining workflow-guided closeout work such as archive or parent-plan resumption.",
     "2. Do not continue ad hoc in this thread. Start the next task only through `claw-kit:using-claw-kit`, then follow the returned `workflowGuidance`.",
   ]);
-  assert.deepEqual(result.workflowGuidance.goalTool, {
-    tool: "update_goal",
-    status: "complete",
-    reason: "The plan has reached completion, so the active thread goal should be marked complete.",
-  });
+  assert.equal(result.workflowGuidance.goalTool, undefined);
 });
 
-test("hosts that auto-consume native effects keep them out of visible guidance", async () => {
+test("Codex suppresses native Goal guidance while DSH keeps its Goal actions", async () => {
   const basePlan = (status: PlanDocument["status"], tasks: PlanDocument["tasks"]): PlanDocument => ({
     title: "Codex guidance",
     status,
@@ -3719,18 +3715,20 @@ test("hosts that auto-consume native effects keep them out of visible guidance",
   for (const item of guidance) {
     assert.doesNotMatch(item.nextsteps.join("\n"), /update_plan|update_goal|thread progress|Goal Mode/i);
   }
-  assert.deepEqual(guidance[3]?.goalTool, {
+  for (const item of guidance.slice(0, cases.length)) {
+    assert.equal(item.goalTool, undefined);
+    assert.equal(item.goalMode, undefined);
+  }
+  assert.deepEqual(guidance[9]?.goalTool, {
     tool: "update_goal",
     status: "blocked",
     reason: "Execution is paused in `process.wait`, so the current active thread goal should be ended as blocked until work resumes.",
   });
-  assert.deepEqual(guidance[5]?.goalTool, {
+  assert.deepEqual(guidance[11]?.goalTool, {
     tool: "update_goal",
     status: "complete",
     reason: "The plan has reached completion, so the active thread goal should be marked complete.",
   });
-  assert.deepEqual(guidance[9]?.goalTool, guidance[3]?.goalTool);
-  assert.deepEqual(guidance[11]?.goalTool, guidance[5]?.goalTool);
 });
 
 test("process entry returns the first task and task completion returns the next lifecycle action", async () => {

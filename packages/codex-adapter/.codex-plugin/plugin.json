@@ -1,7 +1,7 @@
 {
   "name": "claw-kit",
   "version": "0.2.79.0",
-  "description": "Thin Codex adapter for claw-kit with fixed code-mode plan and Goal synchronization.",
+  "description": "Thin Codex adapter for claw-kit with code-mode planning and knowledge handoff.",
   "author": {
     "name": "chanyuenpang",
     "url": "https://github.com/chanyuenpang"

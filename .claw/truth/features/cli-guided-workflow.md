@@ -8,7 +8,7 @@
 - `claw plan write`、`claw plan edit`、`claw plan done` 共享 compact result core：`ok`、`planPath`、`planStatus`、紧凑 guidance 字段、`planSummary`，以及适用时的 `completionRefresh`。
 - project-scope workflow 的终态 edit 共享 completion-refresh 与 retention 路径；`end.leave` 同时立即解绑 session，并撤销该 plan 遗留的 queued/running knowledge job、claim 与 assignment，不创建新的 knowledge finalization。`plan done` 只是在同一有序 edit 中写入 retrospective 相关字段并设置 `end.completed` 的快捷入口。
 - root `claw plan done` 进入 `end.completed` 时额外返回 `achievement`、完成后的 canonical `planPath` 与本线程继续使用 claw 的 `nextsteps`。`achievement` 汇总 title、task counts、`completedAt`、retrospective 与 key-decision 保存状态；它是 foreground lifecycle completion signal，不代表异步 knowledge finalization 已完成。
-- Terminal compact results preserve the same ordered `workflowGuidance.nextsteps` for every host, including any `update_goal` closeout guidance and the required immediate dispatch instruction when `knowledgeDispatch` is present. Codex host actions remain a separate fixed-driver concern; they do not authorize filtering shared lifecycle guidance. The anchors are `packages/core/src/workflow-guidance.config.json` and `packages/cli/src/cli.ts`.
+- Terminal results preserve the ordered `workflowGuidance.nextsteps`, including immediate handoff when `knowledgeDispatch` is present. Only hosts with native Goal enabled receive Goal guidance. See `packages/core/src/integration-contract.ts` and `packages/core/src/workflow-guidance.ts`.
 - subplan `plan done` 恢复 parent 时，结果状态和 `planPath` 属于恢复后的 parent，且不得返回 terminal `achievement`；只有真正完成 root plan 的 `plan.done` 才暴露该字段。
 - `claw plan edit` 现在会先进入共享 ticket queue 再读取 canonical plan；重叠编辑按顺序串行执行，并在各自轮次开始时重新读取最新已提交的 plan，而不是依赖命令启动时的旧快照。
 - `claw plan edit` 可直接写入 `--retrospective`、`--what-worked`、`--issue`、`--follow-up` 与 `--key-decision`；以 `--status end.completed` 收尾时仍须提供 retrospective，保持与 `plan done` 的完成数据约束一致。
@@ -34,7 +34,7 @@
 - `plan write` 落在 `prepare.requirements` 且缺少 `goal.text` 时，`workflowGuidance` 的第一优先动作是先补 `goal.text`，再补 `requirements`、`tasks`、`references`、`rules`、`keyDecisions`，需求足够清楚后立刻切到 `process.active`。
 - `goal.text` 是离开 `prepare.requirements` 的硬门；没有 goal 时，任何把 plan 切到 `process.active` 的尝试都应直接失败。
 - `packages/cli/src/command-contract.ts` 的 `decodeClawCommand()` 在执行前以同一解码器检查请求形状，并对首个可修正问题返回 `COMMAND_INPUT_INVALID`、字段路径与原因；提示列出未知字段的允许字段或预期类型/值，避免回显输入值，且将执行上下文标记为 `command.decode` / `prepare` / `known` / `none`。例如新任务含多余 `status` 时，提示应省略该字段，因为新任务默认为 `pending`；拒绝不会进入业务写入，移除该字段后可正常启动。实现记录的单次与持久入口错误投影一致。此改进已在源代码和定向回归中验证，但源计划明确记录尚未安装或发布到运行环境，因此不可据此声称已安装版生效。
-- `process.wait` 和 `process.discussing` 是 canonical 的暂停 / 讨论态，不是执行态；`process.wait` 适用于真实阻塞或刻意暂停，`process.discussing` 适用于路线讨论或决策讨论，二者都会暂停 Goal Mode，并且都只提示恢复时回到 `process.active`。
+- `process.wait` 与 `process.discussing` 暂停执行，恢复时进入 `process.active`。以下 Goal 生命周期仅适用于启用原生 Goal 的宿主。
 - 当 `plan.status` 从 `process.wait` 或 `process.discussing` 恢复到 `process.active` 时，`packages/core/src/workflow-guidance.ts` 会把这次进入识别为 `process.resumedActive`，并让 `goalMode.setWhen = on_resume_process_active`，而不是把它当成普通的首次进入执行态。
 - 旧版 release flow 中 task 2 `Enter process.active` 的实跑只作为版本化证据保留，不再是 `plan start` 的 current compatibility shape。当前 `claw plan start ...` 只应用当前 template task 的 `guidance.onPlanStart`；没有该声明的旧 plan 不会通过标题或任务数量被隐式识别。恢复场景仍可通过高级 `claw plan edit --status process.active` 显式进入执行态。
 - `process.allTasksDone` 是 root plan 的 pre-closeout contract：当所有 task 都完成时，`workflowGuidance` 要求清理 thread progress 并完成 retrospective；root `claw plan done` 随后记录完成态与 `completedAt`，但不会立即归档 task，也不会从 foreground 派发 writer。

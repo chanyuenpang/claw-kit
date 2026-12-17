@@ -3,23 +3,27 @@
 <!-- state: current -->
 ## Current behavior
 
-Codex uses one trusted code-mode driver for context and plan/task/subplan mutations. The driver safely encodes structured argv and invokes `claw codex invoke` once. The CLI/Core result is canonical; Goal and other Host effects are post-commit projections. Unknown or future effect schema is reported in `hostEffectFailures` and cannot turn a committed plan mutation into failure or authorize replay.
+Codex submits structured argv once through the fixed code-mode driver. The CLI/Core result is canonical. Never replay a committed mutation.
 
 The driver source comes from the trusted CLI and may be cached. Driver/cache/plugin versions are advisory compatibility metadata, not proof that a natural command can run. The bridge and driver do not install a global CLI or recursively repeat a mutation after a version/protocol error. The real CLI owner returns a visible known rejection or an outcome-unknown result.
 
 The loaded plugin root is supplied by the fixed bridge. `codex invoke` retains structured argv, fixed-host, absolute trusted-root, and path-containment boundaries. Report collector registration is a fail-open postcondition: a missing or malformed collector cannot block or hide a successful context/plan mutation. Registration only accepts the real collector file contained by the loaded plugin root; manifest name/version are advisory.
 
-The current Codex plugin registers only `SessionStart`; it has no Stop hook or configurable SDK/background writer route. SessionStart renders recovery context and diagnostics but does not own canonical plan state. It does not require a ceremonial `plan sync` on every recovered plan. When the fixed driver does perform a host projection such as `update_plan` or `create_goal`, the CLI preserves the canonical lifecycle result and returns projection failures in `hostEffectFailures`; those failures are diagnostics, not a reason to stop the workflow or replay the canonical mutation. Anchor: `packages/cli/src/codex-driver.ts` (host effect catch and result assembly), with regression coverage in `packages/cli/test/cli-host-actions.test.ts`.
+The Codex plugin registers only `SessionStart`. After compaction (`source=compact`), it restores the bound plan and `workflowGuidance` without requesting `plan sync`. Once completion releases the binding, startup can return the default prompt even if the agent has not acted on `knowledgeDispatch`. The hook does not reissue that handoff.
+
+Codex tracks tasks in Claw without synchronizing a native Todo list. Its profile sets `consumesPlanProgress: false`. Neither task changes nor terminal cleanup require `update_plan`. The shared action builder still supports other hosts, including DSH.
 
 A terminal Codex mutation may return the new schema-v2 source-plan `knowledgeDispatch`. The main Agent hands off the source session key and complete plan path to one isolated worker and yields. The worker calls the materials route to obtain the source plan and available ordinary transcript, then uses an ordinary non-capturing plan/subplan; this route has no claim job, token, receipt, or separate `knowledge done`. The former claim-based flow remains compatibility behavior for explicit old jobs, not the new dispatch. See [source-plan handoff ADR](../adr/source-plan-knowledge-handoff.md).
 
 The Codex transcript collector remains the host-owned reader for source-plan material retrieval. Conversation availability is distinct from completeness: operational read failure is reported as unavailable, not converted into a fabricated empty transcript. Exact window and structural filtering are owned by the collector; the source-plan route does not create a claim job.
 
+`packages/cli/src/knowledge-materials.ts` publishes the transcript by renaming its staging file. Success consumes that path. Only failure attempts `unlinkSync`, preserving the collector diagnostic. On Windows with Node 24.12, `rmSync` on a missing Unicode temporary path after successful rename reproduced a process abort (`0xC0000409`) before JSON output. Empty stdout therefore does not establish an empty conversation.
+
 Artifact assembly and release tooling own complete skill/manifest/hook payloads, symlink containment, hashes, marketplace layout, and frozen publication bytes. Those build/release checks are not repeated as daily driver admission gates.
 
 ## Owners and evidence
 
-- Fixed driver and post-commit Host effects: `packages/cli/src/codex-driver.ts`, `packages/cli/src/codex-host-actions.ts`.
+- Fixed driver and adapter profile: `packages/cli/src/codex-driver.ts`, `packages/core/src/integration-contract.ts`.
 - Fixed-host invocation and fail-open collector registration: `packages/cli/src/cli.ts` (`runCodex`).
 - SessionStart-only adapter surface: `packages/codex-adapter/hooks/hooks.json`, `scripts/session-start.mjs`.
 - Transcript evidence conversion: `packages/codex-adapter/scripts/report-collector.mjs`.
@@ -30,6 +34,18 @@ Artifact assembly and release tooling own complete skill/manifest/hook payloads,
 
 <!-- state: history -->
 ## Evolution history
+
+<!-- dated: 2026-12-17 -->
+### Compaction between root completion and knowledge worker launch
+
+Two of 138 distinct handoffs reviewed in Keyboard Hero showed this sequence. The terminal result contained `knowledgeDispatch`, then Codex recorded `compacted` before the lead launched a worker. Both sessions received the default `[claw host]` prompt after compaction. No matching worker was found. The owner chose to document these occasional misses and defer automatic recovery.
+
+For a recurrence, compare the terminal result, compaction event and next startup prompt in the parent transcript. Match the dispatch ID and source plan against `spawn_agent` and child session records. A worker that started and failed during `knowledge materials` is a separate failure. Do not replay `plan done`.
+
+| Terminal result (Asia/Shanghai) | Dispatch ID prefix | Source task |
+| --- | --- | --- |
+| 2026-12-13 20:06:13 | `80bb08e19bee` | 榆树洞来信复用普通战利品掉落与落点 |
+| 2026-12-15 17:58:15 | `9ff565f9be66` | 剧情奖励的满包替换、跳过与藏品入库 |
 
 <!-- dated: 2026-10-10 -->
 ### Windows Codex local candidate smoke evidence

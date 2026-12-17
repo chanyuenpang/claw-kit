@@ -4,7 +4,7 @@ Use this note when Codex drives `claw` commands that return `workflowGuidance`.
 
 ## Core rule
 
-Treat returned `workflowGuidance` as the only next-step contract. Codex plan mutations run only through the fixed code-mode driver in `skills/using-claw-kit/SKILL.md`; the driver validates and consumes `hostActions` in the same call and returns a stage-minimal result.
+Treat returned `workflowGuidance` as the only next-step contract. Run Codex plan mutations through the fixed code-mode driver in `skills/using-claw-kit/references/hosts/codex.md`.
 
 ## Fields to honor
 
@@ -16,15 +16,11 @@ Use the supplied choices and ordering when the workflow needs a route decision.
 
 Use these commands only as syntax and lookup aids for possible future mutations. They do not define the current next step or require immediate execution. Keep any command execution inside the fixed code-mode driver.
 
-### stage-minimal results and `hostActions`
+### Plan state and knowledge handoff
 
-The CLI projects only actionable stage data, exact commands, next task, user input, create-time plan/review data, and closeout state. The driver consumes each validated host action at most once. Goal actions come only from committed plan status; the agent must not reconstruct `goalTool`, split host calls, or compensate by mutating plan state again.
+The CLI returns the current stage, next task, guidance and closeout state. Codex uses Claw plans without native Goal or progress tools. This holds even if the shared project enables Goal mode for another host.
 
-Host-action failure does not roll back canonical CLI state and never authorizes replaying the canonical mutation. A later owner operation may produce a new idempotent effect; the agent does not compensate manually.
-
-Claw plan/task/subplan mutations persist the canonical Claw workflow through the fixed driver and its CLI transport. They do not require a Codex native Progress tool. Codex has `consumesPlanProgress: false`, so its responses never emit `update_plan` or the terminal `clear_progress` action; `plan sync` reconciles only the root Goal. DSH retains its native plan-progress projection and terminal cleanup under its own capability profile.
-
-Code-mode consumption is the adapter execution method. The CLI-provided versioned driver is the single distributed runtime consumer; the adapter repository keeps a non-distributed test oracle only for contract tests. The driver enforces an explicit mutation allowlist and consumes recognized native `create_goal` or `update_goal` actions exactly once. Unknown actions and additive effect metadata are isolated as effect diagnostics rather than invalidating the canonical result. Before a Goal mutation, the program inspects `get_goal`: `create_goal` executes only when there is no unfinished Goal. When an active, blocked, or unknown unfinished Goal already exists, the driver preserves it and returns a visible recovery note without mutating Goal state. Goal updates follow an explicit transition matrix: `blocked` is allowed only from `active`, while `complete` is allowed only from `active` or `blocked`; a missing, already complete, unknown, or otherwise mismatched Goal consumes the action as a no-op. The agent must never inspect Goal state through a separate `get_goal` call. The driver and test oracle do not parse host error wording or invent compensation. A recovered active session follows its current guidance without a ceremonial `plan sync`; a real owner operation may produce an idempotent Goal effect when needed. Effect schema drift fails open into `hostEffectFailures`, while fixed-host mutation argv remains allowlisted. Codex has no separate host-call fallback, and Codex compact results do not return `goalMode` or `goalTool`.
+After SessionStart or compaction, follow the recovered active plan without a ceremonial `plan sync`. Root completion unbinds the active plan. When the driver returns `knowledgeDispatch`, start the isolated knowledge worker immediately using the supplied prompt. SessionStart recovery of an active plan does not replay completed dispatches.
 
 ## Lifecycle interpretation
 
@@ -39,5 +35,5 @@ Code-mode consumption is the adapter execution method. The CLI-provided versione
 ## Anti-patterns
 
 - Do not run a plan mutation outside the fixed code-mode driver.
-- Do not repeat a canonical transition to compensate for a host-action failure.
+- Do not repeat a committed transition or replay a mutation with an unknown outcome.
 - Do not continue executing after `process.wait` or `process.discussing` until the workflow resumes.
