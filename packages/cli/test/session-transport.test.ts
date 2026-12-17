@@ -444,7 +444,7 @@ test("DSH persistent sessions coerce a fresh project's default background config
     assert.match(String(dispatch?.prompt), /claw_run knowledge.materials/);
     assert.match(String(dispatch?.prompt), /ordinary auxiliary plan/);
     assert.doesNotMatch(String(dispatch?.prompt), /knowledge[ .](claim|done)|claimToken/);
-    assert.equal(dispatch?.preferReuse, false);
+    assert.equal(dispatch?.preferReuse, true);
     assert.equal(dispatch?.sourceSessionKey, "dsh-default-dispatch");
     assert.equal(dispatch?.sourcePlan, (done.output as { planPath: string }).planPath);
     assert.ok(String(dispatch?.prompt).includes(String(dispatch?.sourcePlan).replaceAll("\\", "\\\\")));

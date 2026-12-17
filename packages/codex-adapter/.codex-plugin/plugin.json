@@ -1,6 +1,6 @@
 {
   "name": "claw-kit",
-  "version": "0.2.79.0",
+  "version": "0.2.80.0",
   "description": "Thin Codex adapter for claw-kit with code-mode planning and knowledge handoff.",
   "author": {
     "name": "chanyuenpang",

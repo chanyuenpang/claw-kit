@@ -262,7 +262,7 @@ test("cli plan done uses fixed native dispatch and standard/OpenCode closeout", 
   assert.doesNotMatch(String(dshDispatch.prompt), /plan\.create/);
   assert.match(String(dshDispatch.prompt), /claw_run knowledge.materials/);
   assert.equal(dshDispatch.schemaVersion, 2);
-  assert.equal(dshDispatch.preferReuse, false);
+  assert.equal(dshDispatch.preferReuse, true);
   assert.equal(dshDispatch.sourceSessionKey, dshEnv.CLAW_SESSION_ID);
   assert.equal(dshDispatch.sourcePlan, dshDone.planPath);
   assert.doesNotMatch(String(dshDispatch.prompt), /knowledge[ .](claim|done)|claimToken/);

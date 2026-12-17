@@ -1,6 +1,6 @@
 {
   "name": "@claw-kit/antigravity-adapter",
-  "version": "0.2.79.0",
+  "version": "0.2.80.0",
   "private": true,
   "type": "module",
   "description": "Thin Antigravity (AGY) adapter for landing the claw-kit .claw workflow inside Antigravity.",
