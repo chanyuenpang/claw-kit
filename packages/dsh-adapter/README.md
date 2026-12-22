@@ -77,10 +77,17 @@ rc.3 发布包的升级索引未新增 `v0.2.2-rc.2` 迁移节。对已有 rc.1 
 这是发布源码契约核对与受控 Host 测试，**不是 rc.3 真实会话 E2E**；未更改当前
 安装或重启 GUI。升级宿主后仍应在新会话确认计划操作、委派及知识收口。
 
+## Desktop 适配发布
+
+**唯一验证是目标 Desktop 带本次适配器正常启动。** 通过即可按授权发布同一份冻结包；不建计划、不跑委派或知识收口、不等功能、外观或多日试用。跨平台或 CLI 发版另按各自流程，不伪造试用记录。
+
+1. 从 `Runtime.getVersion`、`list_bundles` 确认实际目标与来源。按[原生启动手册](https://github.com/chanyuenpang/dsh-better-tasks/blob/main/docs/desktop-startup-gate.md)准备同版本签名 Desktop、独立 `DSH_HOME`、Profile、Session/ledger 与 Electron user-data。用候选归档及其准确 CLI 依赖替换沙箱旧包；不要把七包默认检查当成适配器检查。禁用 Cindy，不带真实账户、自动服务或项目数据。需要同值登记协议时先取得当次授权。
+2. 确认隔离实例的原生界面就绪，Host 实际激活本次 `claw-kit`，无启动错误或服务等待。无需调用 `claw_run`。只关闭自建实例并确认监听释放，记录目标版本、候选哈希和结果。未启动不动真实环境，不另起浏览器代验。
+
 ## 安装
 
 ```powershell
-# 已发布到 npm：直接安装（重启 DSH Host 后生效；验证组合：dsh --profile web --dump-config）
+# 仅独立 Web profile；--dump-config 不验证 Desktop 启动
 dsh plugin --profile web add @veewo/dsh-claw-kit
 ```
 

@@ -11,6 +11,8 @@ The repository owner uses direct delivery by default.
 
 ## Local DSH plugin delivery
 
+- For DSH-only host compatibility updates, the sole verification for release is successful startup of the target Desktop with the frozen adapter actually loaded. Follow the [adapter runbook](packages/dsh-adapter/README.md#desktop-适配发布). Do not require a workflow run, a visual check, or a seven-day trial for this compatibility check. Do not fabricate trial records or bypass publishing controls. This does not authorize promotion, a CLI release or any other platform.
+
 - Implementation and optimization requests for this repository's DSH adapter include preparing a new frozen local candidate and installing it into the owner's current authorized DSH profile. Do not stop at source-only delivery or ask the owner to repeat "package and install". Discussion/review-only requests do not authorize installation.
 - Leave DSH restart to the owner. Local delivery does not authorize remote publication, pushing, version exemptions, or starting a trial.
 
