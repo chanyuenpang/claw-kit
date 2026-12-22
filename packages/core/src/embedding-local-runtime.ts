@@ -26,13 +26,46 @@ type LocalPipelineExtractor = {
   model?: { config?: { max_position_embeddings?: number } };
 };
 
+// Device sessions share the same files. Only first loads of the same artifact
+// must wait for each other, including when the previous device failed to load.
+const pipelineLoads = new Map<string, Promise<LocalPipelineExtractor>>();
+
+async function loadPipeline(
+  cacheDir: string,
+  modelId: string,
+  create: () => Promise<LocalPipelineExtractor>,
+): Promise<LocalPipelineExtractor> {
+  const key = path.join(cacheDir, modelId);
+  const previous = pipelineLoads.get(key);
+  const current = previous ? previous.then(create, create) : create();
+  pipelineLoads.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (pipelineLoads.get(key) === current) pipelineLoads.delete(key);
+  }
+}
+
 export type ConfiguredLocalEmbeddingSession = LocalEmbeddingSession & {
   fingerprint: string;
 };
 
+export function resolveLocalRuntimeDevice(
+  embedding: MemoryEmbeddingConfig,
+  query = false,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  return resolveLocalExecutionDevice(embedding, {
+    env,
+    query,
+    cudaAvailable: !query && process.platform !== "win32" && process.platform !== "linux" && isCudaAvailable(),
+  });
+}
+
 export async function createConfiguredLocalEmbeddingSession(
   embedding: MemoryEmbeddingConfig,
   projectCwd: string,
+  requestedDevice = resolveLocalRuntimeDevice(embedding),
 ): Promise<ConfiguredLocalEmbeddingSession> {
   if (!process.env.ORT_LOG_LEVEL) {
     process.env.ORT_LOG_LEVEL = "3";
@@ -44,8 +77,6 @@ export async function createConfiguredLocalEmbeddingSession(
   env.allowLocalModels = false;
   const modelId = embedding.local?.modelPath?.trim() || embedding.model;
   const cacheDir = resolveLocalEmbeddingCacheDir(modelId, embedding.local?.modelCacheDir, { cwd: projectCwd });
-  env.cacheDir = cacheDir;
-  const requestedDevice = resolveLocalExecutionDevice(embedding, { cudaAvailable: isCudaAvailable() });
   const dimensions = resolveEmbeddingDimensions(embedding, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS);
   const fingerprint = createHash("sha256")
     .update(JSON.stringify({
@@ -67,15 +98,16 @@ export async function createConfiguredLocalEmbeddingSession(
     dimensions,
     requestedDevice,
     createExtractor: async (device) => {
-      const extractor = await (pipeline as unknown as (
+      const extractor = await loadPipeline(cacheDir, modelId, () => (pipeline as unknown as (
         task: "feature-extraction",
         model: string,
         options: Record<string, unknown>,
       ) => Promise<LocalPipelineExtractor>)("feature-extraction", modelId, {
         device,
+        cache_dir: cacheDir,
         dtype: "fp32",
         session_options: { logSeverityLevel: 3 },
-      });
+      }));
       const safeTokenizerMaxLength = resolveLocalTokenizerMaxLength(
         extractor.tokenizer?.model_max_length,
         extractor.model?.config?.max_position_embeddings,
@@ -93,6 +125,7 @@ export async function createConfiguredLocalEmbeddingSession(
 export function resolveConfiguredLocalEmbeddingFingerprint(
   embedding: MemoryEmbeddingConfig,
   projectCwd: string,
+  requestedDevice = resolveLocalRuntimeDevice(embedding),
 ): string {
   const projectRequire = createRequire(path.join(projectCwd, "package.json"));
   const workerRequire = createRequire(import.meta.url);
@@ -106,7 +139,7 @@ export function resolveConfiguredLocalEmbeddingFingerprint(
       modelSignature: resolveModelSignature(embedding.local?.modelPath),
       cacheDir,
       dimensions: resolveEmbeddingDimensions(embedding, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS),
-      requestedDevice: resolveLocalExecutionDevice(embedding, { cudaAvailable: isCudaAvailable() }),
+      requestedDevice,
       dtype: "fp32",
       pooling: "mean",
       normalize: true,

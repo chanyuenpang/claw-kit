@@ -149,8 +149,8 @@ Older nested inputs should be rewritten into the flat fields above during protoc
     "embedding": {
       "enabled": false,
       "provider": "local",
-      "model": "jinaai/jina-embeddings-v2-base-zh",
-      "outputDimensionality": 768
+      "model": "hotchpotch/bekko-embedding-v1-a8m",
+      "outputDimensionality": 384
     }
   },
   "goalMode": true,
@@ -270,8 +270,8 @@ With this config, planning-enabled default plans still start in `process.discuss
     "embedding": {
       "enabled": false,
       "provider": "local",
-      "model": "jinaai/jina-embeddings-v2-base-zh",
-      "outputDimensionality": 768
+      "model": "hotchpotch/bekko-embedding-v1-a8m",
+      "outputDimensionality": 384
     }
   }
 }
@@ -383,11 +383,13 @@ With this config, planning-enabled default plans still start in `process.discuss
 - with embedding disabled, `claw search` succeeds in `discovery` mode with absolute Truth (including ADR) and configured external document locations for native file/text search; missing paths are identified, not errors
 - disabling embedding preserves finalizer, Truth/ADR writing and external document updates under their existing controls; it does not load/download models, generate vectors or touch existing vector databases
 - `claw search index --refresh` skips work when embedding is disabled; enable and configure `memory.embedding` to refresh vectors
-- local embedding defaults to `jinaai/jina-embeddings-v2-base-zh` at 768 dimensions
+- local embedding defaults to `hotchpotch/bekko-embedding-v1-a8m` at 384 dimensions. See [Chinese retrieval measurements](search-model-comparison-results.md)
+- explicit `jinaai/jina-embeddings-v2-base-zh` configurations keep the 768-dimensional default. To migrate, update the model and remove any explicit dimension or set it to 384. With embedding enabled, repeat `claw search index --refresh` until `pendingFileCount` reaches zero. Changing the model rebuilds the vectors and clears cached queries
 - `Snowflake/snowflake-arctic-embed-m-v2.0` remains a 768-dimensional higher-resource alternative
 - `Snowflake/snowflake-arctic-embed-xs` remains a 384-dimensional low-resource or English-oriented alternative, but is not recommended for Chinese-heavy recall because it regressed substantially on the claw search Chinese comparison corpus
 - if `memory.embedding.local.modelCacheDir` is not set, claw prefers the platform-global cache and falls back to `.claw/models` only when needed
-- `memory.embedding.local.device` can be used to force `cpu`, `dml`, `cuda`, or `wasm`
+- automatic local queries and warmup use CPU. Windows indexing uses DirectML with CPU fallback. GPU indexing groups similar lengths into batches of 4, 8 or 16 and restores input order
+- `memory.embedding.local.device` selects `cpu`, `dml`, `cuda`, or `wasm` for both workloads. `CLAW_EMBEDDING_LOCAL_DEVICE` takes priority over `CLAW_EMBEDDING_DEVICE`, then the project setting. GPU execution failures fall back to CPU
 - explicit `memory.embedding.outputDimensionality` overrides model-derived defaults
 
 ## Guidance summary

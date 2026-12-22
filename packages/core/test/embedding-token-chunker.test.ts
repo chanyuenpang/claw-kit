@@ -36,6 +36,17 @@ test("token-aware embedding chunking leaves short inputs unchanged and maps sour
   ]);
 });
 
+test("a punctuation break that splits a merged token keeps the safe window instead", () => {
+  // The tokenizer represents "f.X" as one token. "abcdef." costs seven,
+  // while the longer "abcdef.X" fits in six.
+  const segments = splitTextsIntoTokenWindows(
+    ["abcdef.XYZ"],
+    (text) => text.replaceAll("f.X", "T").length,
+    { targetTokens: 6, overlapTokens: 0 },
+  );
+  assert.deepEqual(segments.map(segment => segment.text), ["abcdef.X", "YZ"]);
+});
+
 test("token-aware embedding chunking repeats heading context on every window", () => {
   const prefix = "[knowledge:doc=truth state=historical]\nHeading: Topic > Evolution";
   const segments = splitTextsIntoTokenWindows(

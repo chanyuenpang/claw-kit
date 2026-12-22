@@ -1,6 +1,75 @@
 # Local embedding model comparison for Chinese project search
 
-## Outcome
+## Bekko a8m default · 2026-12-22
+
+The local default is `hotchpotch/bekko-embedding-v1-a8m` (384 dimensions).
+Semantic search remains opt-in. Projects explicitly configured for Jina keep
+their model and 768-dimensional default. To switch, update
+`memory.embedding.model` and remove `outputDimensionality` or set it to 384.
+With embedding enabled, run `claw search index --refresh` until
+`pendingFileCount` reaches zero. A model change rebuilds vectors and clears
+cached query embeddings.
+
+### Chinese retrieval and storage
+
+| Measure | Jina v2 Base zh | Bekko a8m |
+| --- | ---: | ---: |
+| Local model files, including tokenizer (decimal MB) | 643.25 | 164.51 |
+| Indexed chunks | 24,762 | 23,139 |
+| Float32 bytes per vector | 3,072 | 1,536 |
+| First relevant result at rank 1 | 10/30 | 10/30 |
+| Within top 5 | 22/30 | 21/30 |
+| Within top 10 | 25/30 | 25/30 |
+| MRR@10 | 0.4774 | 0.4731 |
+| Critical questions within top 5 | 15/21 | 14/21 |
+| Filename controls at rank 1 | 3/3 | 3/3 |
+
+The smaller cache and faster inference cost one top-five hit on this sample.
+`mcp-readiness-levels` moved from rank 5 to 6. These are hybrid results on a
+single project. The sample is too small to establish equal quality across
+Chinese workloads.
+
+### Warm hybrid retrieval in milliseconds
+
+| Model | Previous median | Previous P95 | Updated median | Updated P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Jina | 276.31 | 371.82 | 73.13 | 93.34 |
+| Bekko | 263.47 | 338.75 | 53.37 | 71.26 |
+
+The comparison used Windows, Node 24.12.0, a read-only tiny-world snapshot
+of 1,326 files and the [30 questions and 3 controls](../benchmarks/search/tiny-world-model-comparison-corpus.json).
+The labels predate this snapshot. Each model used the same documents.
+Jina reused existing vectors. Bekko used tokenizer-aware windows and FP32
+DirectML inference in groups of 100 documents. The SHA-256 of relative
+paths (forward slashes), each followed by a NUL byte and its content, in
+source path order, was `5653b9c395cc82be6d3ad995bbfd0685bc52dad8c4c3eb5d3a70bffcce421d90`.
+
+For each model, the previous engine (`25ff5064`) and updated engine shared
+the same in-memory SQLite data and precomputed query embeddings. After one
+warmup, execution order alternated for each query with a limit of ten.
+Timings cover `searchProjectMemoryHybrid` for the 30 questions only and
+exclude model loading, query encoding, CLI startup, IPC and disk access.
+For each model all 33 result arrays, including snippets and scores, matched
+the previous engine. The first Bekko retrieval took 247.43 ms on the updated
+engine. The sub-100 ms result applies to warm retrieval only.
+
+### Device choice
+
+On the Radeon RX 6600 XT system, the median time for a single warm Bekko
+query embedding was 2.73 ms on CPU and 18.51 ms with DirectML. The first
+96 document chunks took 1.49 s on CPU and 0.88 s with DirectML. For 903
+chunks on DirectML, grouping similar lengths and varying batch size reduced
+inference time from 11.84 s to 6.41 s compared with groups of four in original
+order. The lowest cosine similarity between corresponding vectors exceeded
+0.99999. Across full runs the GPU loop took 154–169 s for 23,139 chunks,
+including normalization and inserts into the in-memory evaluation database.
+Tokenization and splitting took another 15–16 s. The 96-chunk and 903-chunk samples overlap.
+
+The automatic path uses CPU for local queries and warmup. Windows indexing
+prefers DirectML with CPU fallback. Explicit device choices still take priority.
+See [project configuration](project-json-reference.md) for overrides.
+
+## Historical comparison · Jina and Snowflake
 
 `jinaai/jina-embeddings-v2-base-zh` is a viable smaller replacement candidate
 for `Snowflake/snowflake-arctic-embed-m-v2.0` on the current `claw search`
@@ -14,8 +83,8 @@ model, query-daemon working set was 58.2%, cold query time was 34.8%, and warm
 median query time was 66.9%. The 100-document, 214-chunk Jina index completed
 in 325.9 seconds on CPU.
 
-The repeat run reproduced the Jina quality result exactly. Jina is therefore
-the shipped local default. `m-v2.0` remains the higher-resource alternative,
+The repeat run reproduced the Jina quality result exactly. Jina became
+the local default at that time. `m-v2.0` remained the higher-resource alternative,
 while `xs` is retained only as an explicit low-resource or English-oriented
 option and is not recommended for Chinese-heavy projects. The first-download
 race described below was fixed before this default changed: a timed-out
@@ -154,9 +223,9 @@ to the large model in this corpus. Pure Chinese semantic recall regressed too
 far, however: Chinese Recall@5 fell from `0.7333` to `0.3333`, and seven
 critical Chinese queries missed their expected document in the top five.
 
-The `xs` recommendation is:
+The earlier `xs` comparison led to these recommendations at the time.
 
-- use Jina as the default model for general and Chinese-heavy projects
+- favor Jina over `xs` for general and Chinese-heavy projects
 - retain `m-v2.0` as the higher-resource 768-dimensional alternative
 - do not switch existing indexes to `xs` solely for performance
 - consider `xs` only as an explicit low-resource or English-oriented fallback

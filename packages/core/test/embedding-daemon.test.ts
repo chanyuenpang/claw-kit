@@ -3,18 +3,99 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import Module, { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  EMBEDDING_DAEMON_PROTOCOL_VERSION,
   PersistentEmbeddingRequestTimeoutError,
   readEmbeddingDaemonState,
+  requestPersistentEmbedding,
   sendEmbeddingDaemonRequest,
   type EmbeddingDaemonState,
 } from "../src/embedding-daemon-protocol.js";
+import { resolveLocalExecutionDevice } from "../src/embedding-local.js";
+import { createConfiguredLocalEmbeddingSession } from "../src/embedding-local-runtime.js";
 import type { MemoryEmbeddingConfig } from "../src/types.js";
 
 const workerPath = fileURLToPath(new URL("../src/embedding-worker.js", import.meta.url));
+
+test("device sessions serialize cold loads per cache and release the next load after failure", async (t) => {
+  const require = createRequire(import.meta.url);
+  const modulePath = require.resolve("@huggingface/transformers");
+  const original = require.cache[modulePath];
+  t.after(() => {
+    if (original) require.cache[modulePath] = original;
+    else delete require.cache[modulePath];
+  });
+  const loads: string[] = [];
+  const stub = new Module(modulePath);
+  stub.loaded = true;
+  stub.exports = {
+    env: {},
+    pipeline: async (_task: string, _model: string, options: { cache_dir: string }) => {
+      loads.push(options.cache_dir);
+      if (loads.length === 1) {
+        await new Promise(resolve => setImmediate(resolve));
+        throw new Error("first load failed");
+      }
+      return async () => ({ data: [1] });
+    },
+  };
+  require.cache[modulePath] = stub;
+  const session = (modelCacheDir: string, device: "cpu" | "dml") => createConfiguredLocalEmbeddingSession({
+    provider: "local", model: "test-model", outputDimensionality: 1, local: { modelCacheDir },
+  }, process.cwd(), device);
+  const local = process.cwd();
+  const other = path.resolve(os.tmpdir());
+  const cpu = await session(local, "cpu");
+  const gpu = await session(local, "dml");
+  const independent = await session(other, "cpu");
+  await Promise.all([
+    assert.rejects(cpu.run(["first"]), /first load failed/),
+    gpu.run(["second"]),
+    independent.run(["third"]),
+  ]);
+  assert.deepEqual(loads, [local, other, local]);
+});
+
+test("automatic search uses CPU while indexing retains platform defaults and explicit choices win", () => {
+  const embedding: MemoryEmbeddingConfig = { provider: "local", model: "test-model" };
+  const windows = { platform: "win32" as const, env: {} };
+  const query = { ...windows, query: true };
+  assert.equal(resolveLocalExecutionDevice(embedding, windows), "dml");
+  assert.equal(resolveLocalExecutionDevice(embedding, query), "cpu");
+  assert.equal(resolveLocalExecutionDevice({ ...embedding, local: { device: "dml" } }, query), "dml");
+  assert.equal(resolveLocalExecutionDevice(embedding, { ...query, env: { CLAW_EMBEDDING_DEVICE: "cuda" } }), "cuda");
+});
+
+test("query and index devices reuse distinct sessions even if the daemon started under an override", async () => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-embedding-routing-"));
+  const eventLog = path.join(runtimeDir, "events.jsonl");
+  const env = {
+    ...process.env,
+    CLAW_EMBEDDING_DAEMON_RUNTIME_DIR: runtimeDir,
+    CLAW_EMBEDDING_DAEMON_TEST_MOCK: "1",
+    CLAW_EMBEDDING_DAEMON_EVENT_LOG: eventLog,
+    CLAW_EMBEDDING_DAEMON_IDLE_TTL_MS: "2000",
+    CLAW_EMBEDDING_DAEMON_SESSION_LIMIT: "2",
+    CLAW_EMBEDDING_PERSISTENT_WORKER: "1",
+    CLAW_EMBEDDING_MOCK: "0",
+    CLAW_EMBEDDING_LOCAL_DEVICE: "",
+    CLAW_EMBEDDING_DEVICE: "",
+  };
+  const embedding: MemoryEmbeddingConfig = { provider: "local", model: "test-model", outputDimensionality: 4 };
+  const input = { embedding, texts: ["中文查询"] };
+  const pinned = { ...env, CLAW_EMBEDDING_LOCAL_DEVICE: "dml" };
+  runWorker({ ...input, splitIntoTokenWindows: true }, pinned, runtimeDir, "index");
+  await requestPersistentEmbedding({ ...input, projectCwd: process.cwd() }, env);
+  runWorker(input, env, runtimeDir, "query");
+  runWorker({ ...input, splitIntoTokenWindows: true }, env, runtimeDir, "index-again");
+  const events = readEvents(eventLog);
+  assert.deepEqual(events.filter(e => e.event === "session.created").map(e => e.requestedDevice), ["dml", "cpu"]);
+  assert.equal(events.filter(e => e.event === "request.completed").length, 4);
+});
 
 test("an in-flight daemon timeout is terminal and cannot fall back onto a partially written cache", async () => {
   const server = net.createServer((socket) => {
@@ -24,7 +105,7 @@ test("an in-flight daemon timeout is terminal and cannot fall back onto a partia
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const state: EmbeddingDaemonState = {
-    protocolVersion: 1,
+    protocolVersion: EMBEDDING_DAEMON_PROTOCOL_VERSION,
     instanceId: "timeout-test",
     pid: process.pid,
     port: address.port,
@@ -118,7 +199,7 @@ test("persistent embedding worker kill switch preserves one-shot behavior", { co
 });
 
 function runWorker(
-  input: { embedding: MemoryEmbeddingConfig; texts: string[] },
+  input: { embedding: MemoryEmbeddingConfig; texts: string[]; splitIntoTokenWindows?: boolean },
   env: NodeJS.ProcessEnv,
   runtimeDir: string,
   name: string,
@@ -136,7 +217,7 @@ function runWorker(
   return JSON.parse(fs.readFileSync(outputPath, "utf-8")) as { dimensions: number; vectors: number[][] };
 }
 
-function readEvents(target: string): Array<{ event: string; pid: number }> {
+function readEvents(target: string): Array<{ event: string; pid: number; requestedDevice?: string }> {
   if (!fs.existsSync(target)) {
     return [];
   }

@@ -44,7 +44,7 @@
 - 单次搜索 latency 优化保持现有排序语义：保留 `doc_embeddings.embedding_json` 作为兼容数据，同时用 `doc_embedding_vectors.embedding_blob` 承载归一化 Float32 热路径；向量扫描按 source 折叠候选并延迟读取最终 snippet。`claw search` 通过轻量 entry 优先请求有界常驻 reader，reader 以 `indexed_at` 失效其向量缓存。ANN 仍只在独立质量门禁通过后评估，不作为该路径的替代方案。
 - 对多词查询，project-level `claw search --query` 同时保留 exact multi-term keyword query，以及逐词 fallback query，而不是只执行一次严格的原始 `FTS MATCH`。
 - 这套 planner 的目标是避免中文多词 recall 过度依赖“同一条记录同时命中所有词”的语义，让检索行为更接近文档 recall / fuzzy retrieval。
-- 语义 query embedding 必须使用原始查询文本；关键词提取、弱词处理和实体清洗只服务 lexical recall，不能用清洗后的词串替换 Jina 的句法与实体上下文。
+- 语义 query embedding 必须使用原始查询文本；关键词提取、弱词处理和实体清洗只服务 lexical recall，不能用清洗后的词串替换 原查询的句法与实体上下文。
 - project hybrid fusion 的默认 RRF 权重采用 vector `0.50`、keyword `0.30`、document signal `0.20`。更低的 vector 权重在同口径版本化实验中降低 Recall@5，因此不保留。
 - final rerank 保留标题、路径、文档类型与 query-aware generic-document 信号，并降低 uncovered-term diversity bonus；plan、index-like、chapter 和 overview 文档只在相应 query intent 下获得降权，不能用无条件领域特例替代可解释的通用信号。
 - lexical fast path 的性能决策与唯一性门禁继续由 `workflow-cost-optimization-route.md` 唯一拥有；本轮排序决策只确认这些门禁不得为了 latency 绕过完整 hybrid 语义召回契约。
@@ -53,21 +53,21 @@
 - 普通知识 recall 是可选能力：缺项目、memory 禁用、缺 refreshed vector index 或 store 忙碌时，project search 返回 `results: []` 与结构化 `unavailable`（保留原始 code、原因与继续原生仓库搜索的建议），不是阻断错误，也不是伪装正常零命中。Core 的同步/异步入口统一拥有分类，adapter 不丢弃诊断；无效请求、身份与完整性错误仍真实失败。
 - project-level `claw search --query` 不负责在缺少 index 时隐式触发 refresh，不创建项目、不要求 agent 手动维护；正常任务收口负责索引维护。显式 `claw search index --refresh` 仍是维护入口，维护失败不能伪装成功。
 - project memory refresh 从 `.claw/project.json` 读取 embedding 配置，同时支持 OpenAI embeddings 和 GitNexus-inspired local embedding provider。
-- 当选择 local provider 时，默认模型与运行策略固定为 `jinaai/jina-embeddings-v2-base-zh`、`768` 维、Windows `DirectML` 优先且回退到 CPU。
+- 本地默认采用 `hotchpotch/bekko-embedding-v1-a8m`。自动查询和预热用 CPU，Windows 批量索引优先 DirectML，显式设备设置优先。单条查询更受设备调度开销影响，批量索引则能利用 GPU 吞吐量。
 - `Snowflake/snowflake-arctic-embed-m-v2.0` 保留为显式的 `768` 维高资源替代方案，不再是 shipped default；既有显式配置继续保持兼容，不因默认切换被静默改写。
 - `Snowflake/snowflake-arctic-embed-xs` 只保留为用户显式选择的低资源或偏英文 fallback，并必须伴随中文语义召回风险说明；它的 `384` 维兼容语义不等于默认推荐。
-- `jinaai/jina-embeddings-v2-base-zh` 以显式 `768` 维连续通过两次完整对照并复现全部查询排名，再通过首次下载 timeout/fallback 修复关闭 rollout gate 后，取代 `m-v2.0` 成为 shipped default；后续不再把它描述为候选或待 rollout 状态。
+- 保留曾作为默认模型的 `jinaai/jina-embeddings-v2-base-zh` 供显式配置使用，避免旧项目静默换模型和重建索引。
 - 首次下载 readiness 的当前决策、timeout 分类与串行恢复约束只由 `refresh-local-embedding-onnx-cache.md` 拥有；本 ADR 只以该 gate 已关闭为模型选择前提。
-- `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 和 `shibing624/text2vec-base-chinese` 暂不进入下一轮完整对照；只有 Jina 的运维 readiness 或资源收益不能成立时，才恢复这些候选的测试优先级。
+- `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 和 `shibing624/text2vec-base-chinese` 暂不进入下一轮完整对照；只有 当前默认模型 的运维 readiness 或资源收益不能成立时，才恢复这些候选的测试优先级。
 - `intfloat/multilingual-e5-small` 必须等 runtime 支持 query/document 非对称前缀后再测，`thenlper/gte-small-zh` 必须等 runtime 支持 CLS pooling 且有经过验证的 ONNX package 后再测；在这些合同缺失时直接替换模型名不能形成公平结论。
 - 将 `Qwen3-Embedding-0.6B` 加入 adapter-first candidate set，而不是 zero-change small-model set；只有在 runtime 支持 last-token pooling、query instruction template、left padding / EOS、正确的 MRL 截断后归一化，并具备经过验证的 ONNX 或替代量化 runtime 后，才运行完整 `claw search` 对照。
-- 后续默认路线继续以 Jina 平衡中文 recall、CPU、内存与下载体积；只有目标转为追求更高的中文/多语言检索上限并接受更大的适配与资源成本时，才优先投入 Qwen 实验。
+- 只有目标转为追求更高的中文或多语言检索上限并接受更大的适配与资源成本时，才优先投入 Qwen 实验。
 - local document indexing 采用实际模型 tokenizer 的二阶段分块：`chunkMarkdownContent(...)` 保留段落/字符级初分块，worker 再把每个输入拆成 `min(1024, floor(tokenizerMaxTokens * 0.875))` 的 token windows，并使用最多 `64` tokens overlap。Jina 因此使用 `448` token windows；普通 query embedding 明确不进入 document splitting，避免每次查询重复加载 tokenizer 或改变 query 向量语义。
 - project index metadata 使用 `embedding_chunking_version = generic-knowledge-markers-v3` 作为当前一次性失效边界。stored version 缺失或不匹配时，refresh 重置旧 document vectors 与 query-embedding cache，再按既有每轮最多 `100` 文件的 bounded batching 重建；不能把旧 token-only、visible-marker 或 heuristic 索引静默当作与新分块兼容。
 - Canonical Truth/ADR chunk 从 path-inferred document kind 与 generic hidden comments 读取 document/section state、dated checkpoint 和 heading breadcrumb；长 section 的每个 token window 重复通用 `[knowledge:...]` context prefix 与 breadcrumb。Temporal intent 在 per-document chunk collapse 前做 soft ranking：当前查询偏向 current/accepted，历史、原因、回退或指定日期查询提升对应 historical/superseded/dated chunk，但任何状态都不在 recall 前被硬过滤。Corpus grammar 与 bounded evolution 的决策由 `bounded-truth-and-adr-evolution-governance.md` 拥有。
 - 拒绝继续依赖字符/token 比例并接受 tokenizer truncation，因为旧路径的速度优势有一部分来自丢弃超限文档内容，不能代表完整语义覆盖下的真实 Jina 性能。也不把 tokenizer-aware splitting 扩到 remote provider 或普通 query 路径，因为本轮证据只支持 local document indexing 的模型感知边界。
 - local provider 的默认维度改为 model-aware contract，而不是“local 一律固定同一个维度”：
-- 默认 `jinaai/jina-embeddings-v2-base-zh` 与显式 `Snowflake/snowflake-arctic-embed-m-v2.0` 都解析为 `768` 维
+- Bekko a8m 默认 `384` 维，显式 Jina 和 `Snowflake/snowflake-arctic-embed-m-v2.0` 默认 `768` 维。
 - 显式 legacy `Snowflake/snowflake-arctic-embed-xs` 继续默认解析为 `384` 维，保持兼容
 - 显式 `memory.embedding.outputDimensionality` 继续是最高优先级 override
 - local provider 的设备选择与 fallback 现在由 `packages/core/src/embedding-local.ts` 统一执行：`CLAW_EMBEDDING_LOCAL_DEVICE` / `CLAW_EMBEDDING_DEVICE` 优先于 `.claw/project.json` 的 `memory.embedding.local.device`，再退回平台默认；`dml` / `cuda` 都会在首轮真实推理失败后重试 `cpu`。
@@ -97,7 +97,7 @@
 - 历史旧数据如果只剩 `docs` row 但缺少 `doc_embeddings`，refresh 也会把它们纳入补写范围，避免向量索引因为旧记录漏扫而不完整。
 - `claw search` 的 recall 面继续保持项目级文档语义，不会因为外部路径或 `FTS` 回退而漂移成通用代码搜索。
 - 旧项目在第一次运行 `claw context`、`claw check` 或其他协议修复入口后，会被补齐兼容的 local embedding provider/model schema；这不会启用向量运行路径，只有 `memory.embedding.enabled: true` 才启用。
-- 新项目与缺少 `memory.embedding`、由 protocol auto-repair 补齐的旧项目仍采用 Jina `768` 维模型配置；模型配置保留不代表授权启用 embedding，显式写入 `m-v2.0`、`xs` 或 `outputDimensionality` 的项目也保留其兼容语义。
+- 新项目与缺少 `memory.embedding`、由 protocol auto-repair 补齐的旧项目采用 Bekko a8m `384` 维模型配置；模型配置保留不代表授权启用 embedding，显式写入 `m-v2.0`、`xs` 或 `outputDimensionality` 的项目也保留其兼容语义。
 - 查询阶段与索引阶段共享同一套 vector contract；当 embedding 已启用但 recall 前置条件不可用（缺索引或 store busy）时，返回空结果及结构化原因与继续原生仓库搜索的建议，不创建项目或隐式刷新索引。`memory.embedding.enabled` 关闭时则按独立 opt-in 决策返回正常 discovery 位置；`memory.enabled: false` 与无效请求、authority/integrity 错误仍保持各自原有失败语义。终态 workflow closeout 仅在有效 embedding 配置启用时维护向量索引，维护失败不撤销已完成结果。
 - refresh failure 会直接暴露 embedding/provider/runtime 问题；调用方必须修复环境或改配置，然后重新执行显式 refresh，而不是依赖 text-only refresh 继续前进。
 - 中文多词检索不再被单次严格 `MATCH` 语义卡住，keyword planner 可以更稳定地为 hybrid fusion 提供候选集。
@@ -109,11 +109,11 @@
 - 日常调查流程可以组合三种搜索能力，但结论需要标明来源：`rg` / 文件读取负责源码真相，`claw search` 负责项目记忆，GitNexus 负责关系线索，三者互补而不是互相替代。
 - `claw-kit` 仍然只迁移最小可维护子集：项目文档候选召回与重排增强进入本地实现，OpenClaw 更广的 memory system 边界继续留在范围外。
 - 既有 `.claw` 项目保持同一套 sqlite backend，不需要引入第二套索引存储。
-- Jina 默认路径保持 `768` 维和现有 mean-pooling runtime，同时在版本化对照中降低了相对 `m-v2.0` 的缓存、查询内存与冷启动成本且通过中文质量门禁；refresh/index metadata 必须和 effective model/default 一起保持一致。
+- [tiny-world 对照](../../../docs/search-model-comparison-results.md)中，Bekko 与 Jina 的前十命中均为 25/30。接受前五命中从 22/30 降到 21/30 的取舍，换取更小的本地模型和减半的单向量存储。切换模型时需匹配输出维度、重建向量并清理查询向量缓存。同模型缓存优化的热检索耗时不含编码、CLI 或 IPC。
 - tokenizer-aware local document windows 消除了 Jina `512` token 上限上的语义截断，并改善版本化 Top-1 / MRR；代价是更多 stored vectors、更长的 full refresh 与更高的 warm-query cost。容量和性能规划必须按修正后的完整语义覆盖测量，不能继续沿用截断索引的历史速度作为当前基线。
 - 默认切换无需扩大 adapter surface；E5 与 GTE 的潜力仍不能在当前合同下公平比较。
 - Qwen 不改变 shipped default；它把可配置 pooling、query/document 非对称输入、padding/EOS、MRL normalization 和 alternate runtime 明确为一组独立 adapter 投资，避免把 Qwen 特例硬编码进统一输入链路。
-- 如果 Jina 后续不能满足运维或质量目标，再恢复其他直接候选；如果目标转向更高质量上限，再单独评估 Qwen adapter 投资。
+- 如果 当前默认模型 后续不能满足运维或质量目标，再恢复其他直接候选；如果目标转向更高质量上限，再单独评估 Qwen adapter 投资。
 
 ## Related Code
 

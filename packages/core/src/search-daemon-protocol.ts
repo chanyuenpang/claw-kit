@@ -6,10 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClawError, type ClawErrorCode } from "./errors.js";
+import { localDeviceOverride, type LocalExecutionDevice } from "./embedding-local.js";
 import { projectRuntimeDirectory, resolveWritableRuntimeDirectory, safeRuntimeUser } from "./runtime-directory.js";
 import type { MemorySearchInput, MemorySearchResult } from "./types.js";
 
-const SEARCH_DAEMON_PROTOCOL_VERSION = 1;
+const SEARCH_DAEMON_PROTOCOL_VERSION = 2;
 const STATE_FILE_NAME = "state.json";
 const START_LOCK_FILE_NAME = "startup.lock";
 const DEFAULT_START_TIMEOUT_MS = 5000;
@@ -28,6 +29,7 @@ export type SearchDaemonRequest = {
   requestId: string;
   token: string;
   input: MemorySearchInput;
+  deviceOverride: LocalExecutionDevice | null;
 };
 
 export type SearchDaemonResponse =
@@ -201,6 +203,7 @@ function sendRequest(
     requestId,
     token: state.token,
     input,
+    deviceOverride: localDeviceOverride(env),
   };
   const timeoutMs = readPositiveInteger(env.CLAW_SEARCH_DAEMON_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS);
   return new Promise((resolve, reject) => {

@@ -2,10 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const DEFAULT_LOCAL_EMBEDDING_MODEL = "jinaai/jina-embeddings-v2-base-zh";
+export const DEFAULT_LOCAL_EMBEDDING_MODEL = "hotchpotch/bekko-embedding-v1-a8m";
 export const DEFAULT_LOCAL_EMBEDDING_CACHE_DIR = ".claw/models";
-export const DEFAULT_LOCAL_EMBEDDING_DIMENSIONS = 768;
-export const LEGACY_LOCAL_EMBEDDING_DIMENSIONS = 384;
+export const DEFAULT_LOCAL_EMBEDDING_DIMENSIONS = 384;
+export const DEFAULT_REMOTE_EMBEDDING_DIMENSIONS = 768;
 
 type LocalEmbeddingCacheOptions = {
   platform?: NodeJS.Platform;
@@ -18,17 +18,11 @@ type LocalEmbeddingCacheOptions = {
 
 export function resolveDefaultLocalEmbeddingDimensions(model: string | null | undefined): number {
   const normalized = model?.trim();
-  if (
-    !normalized
-    || normalized === DEFAULT_LOCAL_EMBEDDING_MODEL
-    || normalized === "Snowflake/snowflake-arctic-embed-m-v2.0"
-  ) {
-    return DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
+  if (normalized === "jinaai/jina-embeddings-v2-base-zh"
+    || normalized === "Snowflake/snowflake-arctic-embed-m-v2.0") {
+    return 768;
   }
-  if (normalized === "Snowflake/snowflake-arctic-embed-xs") {
-    return LEGACY_LOCAL_EMBEDDING_DIMENSIONS;
-  }
-  return LEGACY_LOCAL_EMBEDDING_DIMENSIONS;
+  return DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
 }
 
 export function resolveDefaultLocalEmbeddingCacheDir(options: LocalEmbeddingCacheOptions = {}): string {

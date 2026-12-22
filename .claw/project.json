@@ -20,10 +20,10 @@
     "autoUpdate": true,
     "externalDocPaths": [],
     "embedding": {
-      "enabled": false,
+      "enabled": true,
       "provider": "local",
-      "model": "jinaai/jina-embeddings-v2-base-zh",
-      "outputDimensionality": 768
+      "model": "hotchpotch/bekko-embedding-v1-a8m",
+      "outputDimensionality": 384
     }
   },
   "gitnexus": true

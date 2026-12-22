@@ -156,7 +156,7 @@ test("cli init writes maxTasksToKeep into project.json", () => {
   assert.equal((projectConfig.memory as JsonRecord).autoUpdate, true);
   assert.equal(
     ((projectConfig.memory as JsonRecord).embedding as JsonRecord).model,
-    "jinaai/jina-embeddings-v2-base-zh",
+    "hotchpotch/bekko-embedding-v1-a8m",
   );
 });
 
@@ -178,7 +178,7 @@ test("cli init writes default maxTasksToKeep into project.json", () => {
   });
   assert.equal(
     ((projectConfig.memory as JsonRecord).embedding as JsonRecord).model,
-    "jinaai/jina-embeddings-v2-base-zh",
+    "hotchpotch/bekko-embedding-v1-a8m",
   );
 });
 
@@ -376,7 +376,7 @@ test("cli context auto-corrects malformed existing .claw state", () => {
     embedding: {
       enabled: false,
       provider: "local",
-      model: "jinaai/jina-embeddings-v2-base-zh",
+      model: "hotchpotch/bekko-embedding-v1-a8m",
     },
   });
   assert.equal(projectConfig.goalMode, true);
@@ -582,7 +582,7 @@ test("cli check auto-corrects project.json into explicit protocol fields", () =>
     embedding: {
       enabled: false,
       provider: "local",
-      model: "jinaai/jina-embeddings-v2-base-zh",
+      model: "hotchpotch/bekko-embedding-v1-a8m",
     },
   });
   assert.equal(projectConfig.gitnexus, false);

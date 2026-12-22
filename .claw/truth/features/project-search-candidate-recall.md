@@ -12,13 +12,19 @@
 - project search 会先生成 widened candidate pool，而不是只依赖一次 FTS `MATCH` 加向量排序。
 - keyword route 会保留 multi-term exact query，并为拆出的 term 增加 fallback query，避免候选集过早收缩。
 - 这套 `query planner` 对中文多词查询同样生效，例如 `搜打撤 哈基宝` 会同时走 exact multi-term route 与逐词 fallback route。
-- query embedding 保留用户输入的原始查询文本；关键词清洗只服务于 lexical route，不能用清洗后的强词串替代 Jina 所需的句法与实体上下文。
+- query embedding 保留用户输入的原始查询文本；关键词清洗只服务于 lexical route，不能用清洗后的强词串替代 语义检索 所需的句法与实体上下文。
 - project search 额外加入了 `document-signal` candidate route，用文档内容、文件名和路径信号把可能相关的主题文档先纳入候选。
 - 当前三路 RRF 融合权重为 vector `0.50`、keyword `0.30`、document signal `0.20`；继续降低 vector 权重会损害版本化 tiny-world 查询集的 Recall@5。
 - 最终排序改成 coverage-aware rerank，会同时考虑 `strong term coverage`、`filename/path`、标题、文档类型、多 route 命中与 matched-character density，并对 plan、index-like、chapter 和 overview 文档施加 query-aware 降权。
 - 唯一显式文件名查询可以走 lexical fast path；不满足唯一性和置信门禁的查询仍走完整 hybrid 路径。该性能路径与具体门禁由 `../adr/workflow-cost-optimization-route.md` 唯一拥有，本文只记录它与排序链路的边界。
 - 这让聚焦主题的文档更容易排在泛索引文档前面，也让不同强词分散在不同文档里的多词查询，仍能在顶部结果里保留覆盖面。
 - Canonical Truth/ADR chunk 消费 path-inferred document kind、generic hidden state/date markers 与 heading breadcrumb，并在 per-document collapse 前做 temporal soft ranking；不在 recall 前硬过滤 historical 或 superseded。当前 grammar 与 index compatibility version 分别由 `truth-and-adr-corpus-semantics.md` 和 `../adr/search-index-refresh-and-openai-embeddings.md` 唯一拥有，本文不重复具体 marker 或 version。
+
+## 本地文档分块边界
+
+提前在标点处切分可能拆散合并的 token，使较短的片段反而超出预算。`packages/core/src/embedding-token-chunker.ts` 中的 `splitTextIntoTokenWindows` 会对去除首尾空白后的片段计数。若偏好切点产生的片段超限，就退回二分查找得到的切点，再次去除首尾空白并计数。若仍超限则报错，原有预算和重叠规则保持不变。
+
+`packages/core/test/embedding-token-chunker.test.ts` 用模拟分词器复现了这个边界。当 `f.X` 合为一个 token 时，`abcdef.` 需要 7 个 token，而 `abcdef.X` 只需 6 个，因此预算为 6 时保留后者。
 
 ## OpenClaw 参考范围
 
@@ -98,7 +104,8 @@
 
 - project-level search 的主入口在 `packages/core/src/memory.ts`。`.claw/memory.sqlite` 保留 `doc_embeddings.embedding_json` 作为兼容数据，同时以 `doc_embedding_vectors` 的 `embedding_blob` 保存归一化 Float32 向量；refresh 会回填缺失 BLOB，并以 `embedding_vector_storage = float32-blob-v1` 选择紧凑读取路径。
 - `searchProjectMemoryHybrid` 在可用向量索引时汇总 vector、`docs_fts` keyword/BM25（含 substring fallback）与 document-signal 三条候选路线；预期向量/项目准备缺失由外层 search availability contract 作为 advisory empty result 报告。向量扫描按 source 聚合最佳候选、只在最终候选缺少文本结果时读取 `chunk_text` 构造 snippet，避免对全部向量行提前构造 snippet 或 JSON 解码。
-- 当 `CLAW_SEARCH_DAEMON=1` 时，reader 复用有界 SQLite 连接并缓存与 `indexed_at` 对齐的向量行；索引刷新会使缓存失效。`packages/cli/src/search-entry.ts` 先请求有界常驻 reader，reader 不可用时才走本地异步 search 路径。
+- `CLAW_SEARCH_DAEMON=1` 时，`packages/core/src/memory.ts` 按 `indexed_at` 复用文档特征和向量。文档变更在同一事务内撤销旧标记，即使刷新中断，常驻 reader 也不会继续复用已删除文档。写入查询向量缓存不使文档快照失效。`packages/cli/src/search-entry.ts` 优先请求有界常驻 reader，不可用时走本地异步搜索。
+- 排序后只为入选文档读取高亮和向量片段。两条路径均核对 `source_path`，防止并发刷新复用 SQLite 行号时将新正文挂到旧路径。回归对照应在同模型、同快照下核对路径、分数、顺序和片段。
 - search reader 默认空闲 `10` 分钟退出；若设置 `CLAW_EMBEDDING_DAEMON_RUNTIME_DIR`，其运行目录固定在该目录下的 `search-reader`，从而与显式 embedding runtime 的隔离边界保持一致。
 - query intent 来自 `packages/core/src/memory-query.ts` 的 `buildProjectQueryIntent` / `extractProjectKeywordTerms`；lexical terms 可以被清洗，但 query embedding 使用原始语义查询文本。fusion 继续使用 vector `0.50`、keyword `0.30`、signal `0.20`，最终 rerank 的现行常量与信号见上文。
 

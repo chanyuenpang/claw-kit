@@ -24,6 +24,7 @@ type SessionEntry = {
   session: Promise<LocalEmbeddingSession>;
   queue: Promise<void>;
   lastUsedAt: number;
+  pending: number;
 };
 
 if (process.platform !== "win32") process.on("SIGHUP", () => {});
@@ -138,24 +139,26 @@ async function handleRawRequest(raw: string): Promise<EmbeddingDaemonResponse> {
 }
 
 async function runRequest(request: EmbeddingDaemonRequest): Promise<EmbeddingDaemonWorkerOutput> {
+  const { embedding, projectCwd, requestedDevice } = request;
   const fingerprint = process.env.CLAW_EMBEDDING_DAEMON_TEST_MOCK === "1"
-    ? createHash("sha256").update(JSON.stringify({ request: request.embedding, requestCwd: request.projectCwd })).digest("hex")
-    : resolveConfiguredLocalEmbeddingFingerprint(request.embedding, request.projectCwd);
+    ? createHash("sha256").update(JSON.stringify({ embedding, projectCwd, requestedDevice })).digest("hex")
+    : resolveConfiguredLocalEmbeddingFingerprint(embedding, projectCwd, requestedDevice);
   let entry = sessions.get(fingerprint);
   if (!entry) {
     const session = process.env.CLAW_EMBEDDING_DAEMON_TEST_MOCK === "1"
       ? Promise.resolve(createMockSession(request.embedding))
-      : createConfiguredLocalEmbeddingSession(request.embedding, request.projectCwd);
+      : createConfiguredLocalEmbeddingSession(embedding, projectCwd, requestedDevice);
     entry = {
       fingerprint,
       session,
       queue: Promise.resolve(),
       lastUsedAt: Date.now(),
+      pending: 0,
     };
     sessions.set(fingerprint, entry);
-    appendEvent("session.created", { fingerprint });
-    await evictSessions(fingerprint);
+    appendEvent("session.created", { fingerprint, requestedDevice });
   }
+  entry.pending += 1;
   entry.lastUsedAt = Date.now();
 
   let release!: () => void;
@@ -165,31 +168,44 @@ async function runRequest(request: EmbeddingDaemonRequest): Promise<EmbeddingDae
   });
   await previous;
   try {
+    await evictSessions();
     const session = await entry.session;
     const result = await session.run(request.texts);
     return { dimensions: result.dimensions, vectors: result.vectors };
   } finally {
+    entry.pending -= 1;
+    entry.lastUsedAt = Date.now();
     release();
+    // All sessions may have been busy on arrival. Trim once one becomes idle.
+    if (sessions.size > sessionLimit) await evictSessions();
   }
 }
 
-async function evictSessions(activeFingerprint: string): Promise<void> {
-  if (sessions.size <= sessionLimit) {
+async function evictSessions(): Promise<void> {
+  if (sessions.size < 2) {
     return;
   }
+  // Reuse the daemon TTL per session so ongoing CPU queries do not pin an
+  // unused indexing model on the GPU indefinitely.
+  const idleBefore = Date.now() - idleTtlMs;
   const candidates = Array.from(sessions.values())
-    .filter((entry) => entry.fingerprint !== activeFingerprint)
+    .filter((entry) => entry.pending === 0)
     .sort((left, right) => left.lastUsedAt - right.lastUsedAt);
-  while (sessions.size > sessionLimit && candidates.length > 0) {
-    const entry = candidates.shift();
-    if (!entry) {
-      break;
+  for (const entry of candidates) {
+    if (entry.pending || sessions.get(entry.fingerprint) !== entry) {
+      continue;
+    }
+    if (sessions.size <= sessionLimit && entry.lastUsedAt > idleBefore) {
+      continue;
     }
     sessions.delete(entry.fingerprint);
-    const session = await entry.session;
-    await entry.queue;
-    await session.dispose();
-    appendEvent("session.evicted", { fingerprint: entry.fingerprint });
+    try {
+      await (await entry.session).dispose();
+      appendEvent("session.evicted", { fingerprint: entry.fingerprint });
+    } catch {
+      // Eviction cannot change the outcome of another session's request.
+      appendEvent("session.dispose_failed", { fingerprint: entry.fingerprint });
+    }
   }
 }
 

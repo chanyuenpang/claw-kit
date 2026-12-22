@@ -2,7 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { ClawError } from "./errors.js";
-import { searchMemoryAsync } from "./memory.js";
+import { searchDeviceOverride, searchMemoryAsync } from "./memory.js";
 import {
   createSearchDaemonState,
   removeSearchDaemonState,
@@ -66,7 +66,7 @@ async function handleRequest(raw: string): Promise<SearchDaemonResponse> {
   activeRequests += 1;
   resetIdleTimer();
   try {
-    const output = await searchMemoryAsync(request.input);
+    const output = await searchDeviceOverride.run(request.deviceOverride, searchMemoryAsync, request.input);
     return { ok: true, requestId: request.requestId, output };
   } catch (error) {
     return error instanceof ClawError

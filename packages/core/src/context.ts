@@ -9,6 +9,7 @@ import {
 } from "./project-defaults.js";
 import {
   DEFAULT_LOCAL_EMBEDDING_MODEL,
+  DEFAULT_REMOTE_EMBEDDING_DIMENSIONS,
   resolveDefaultLocalEmbeddingDimensions,
 } from "./embedding-defaults.js";
 import { pickKnowledgeWriterFields } from "./effective-config.js";
@@ -473,7 +474,7 @@ function normalizeMemoryEmbeddingConfig(value: MemoryEmbeddingConfig | null | un
       ? value.outputDimensionality as number
       : provider === "local"
         ? resolveDefaultLocalEmbeddingDimensions(model)
-        : resolveDefaultLocalEmbeddingDimensions(DEFAULT_LOCAL_EMBEDDING_MODEL),
+        : DEFAULT_REMOTE_EMBEDDING_DIMENSIONS,
   };
 }
 

@@ -128,8 +128,8 @@ export const configGuideContent = {
         group: "Memory",
         title: "How embedding-backed recall is configured",
         summary: "Explicitly opts into embedding-backed recall with enabled: true; disabled by default.",
-        detail: "When disabled, claw search succeeds with document locations for native text search; finalization and external-document updates remain active. Existing provider/model configurations must opt in explicitly after upgrade. The local default is jinaai/jina-embeddings-v2-base-zh at 768 dimensions. Snowflake/snowflake-arctic-embed-m-v2.0 remains a higher-resource 768-dimensional alternative. Snowflake/snowflake-arctic-embed-xs is a 384-dimensional low-resource or English-oriented alternative, but it is not recommended for Chinese-heavy recall.",
-        example: `"memory": { "embedding": { "enabled": false, "provider": "local", "model": "jinaai/jina-embeddings-v2-base-zh", "outputDimensionality": 768 } }`
+        detail: "When disabled, claw search returns document locations for native text search. Finalization and external-document updates remain active. Existing configurations also require explicit opt-in. The default local model is hotchpotch/bekko-embedding-v1-a8m (384 dimensions). Projects explicitly using Jina keep 768 dimensions. To switch, update both settings and run claw search index --refresh until pendingFileCount is zero. Automatic queries use CPU. Windows indexing prefers DirectML with CPU fallback.",
+        example: `"memory": { "embedding": { "enabled": false, "provider": "local", "model": "hotchpotch/bekko-embedding-v1-a8m", "outputDimensionality": 384 } }`
       },
       {
         id: "gitnexus",
@@ -265,8 +265,8 @@ export const configGuideContent = {
         group: "记忆",
         title: "embedding 配置怎么写",
         summary: "独立 embedding 开关默认关闭，仅 enabled: true 时启用语义检索。",
-        detail: "关闭时 claw search 正常返回文档位置，供传统搜索；finalizer 和外部文档更新不受影响。升级后已有 provider/model 配置也需显式开启。 本地默认模型是 768 维的 jinaai/jina-embeddings-v2-base-zh。Snowflake/snowflake-arctic-embed-m-v2.0 是资源占用更高的 768 维候选；Snowflake/snowflake-arctic-embed-xs 是面向低资源或英文场景的 384 维候选，但中文语义召回明显退化，不建议用于中文为主的项目。",
-        example: `"memory": { "embedding": { "enabled": false, "provider": "local", "model": "jinaai/jina-embeddings-v2-base-zh", "outputDimensionality": 768 } }`
+        detail: "关闭时 claw search 返回文档位置，供传统搜索。知识收尾和外部文档更新不受影响。升级后已有配置也需显式开启。本地默认模型是 384 维的 hotchpotch/bekko-embedding-v1-a8m。显式指定 Jina 的项目保留 768 维。迁移时同步修改模型和维度，重复执行 claw search index --refresh 直到 pendingFileCount 为 0。自动模式下查询使用 CPU，Windows 索引优先使用 DirectML，失败时回退到 CPU。",
+        example: `"memory": { "embedding": { "enabled": false, "provider": "local", "model": "hotchpotch/bekko-embedding-v1-a8m", "outputDimensionality": 384 } }`
       },
       {
         id: "gitnexus",
@@ -305,8 +305,8 @@ export const configGuideContent = {
     "externalDocPaths": ["docs/", "architecture/"],
     "embedding": {
       "provider": "local",
-      "model": "jinaai/jina-embeddings-v2-base-zh",
-      "outputDimensionality": 768
+      "model": "hotchpotch/bekko-embedding-v1-a8m",
+      "outputDimensionality": 384
     }
   }
 }`

@@ -5,14 +5,18 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LocalExecutionDevice } from "./embedding-local.js";
+import { resolveLocalRuntimeDevice } from "./embedding-local-runtime.js";
 import type { MemoryEmbeddingConfig } from "./types.js";
 import { projectRuntimeDirectory, resolveWritableRuntimeDirectory, safeRuntimeUser } from "./runtime-directory.js";
 
-export const EMBEDDING_DAEMON_PROTOCOL_VERSION = 1;
+// v2 carries the caller's requested device. A v1 daemon would silently ignore it.
+export const EMBEDDING_DAEMON_PROTOCOL_VERSION = 2;
 export const EMBEDDING_DAEMON_MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 
 export type EmbeddingDaemonWorkerInput = {
   embedding: MemoryEmbeddingConfig;
+  requestedDevice?: LocalExecutionDevice;
   texts: string[];
   projectCwd: string;
 };
@@ -221,6 +225,9 @@ export async function sendEmbeddingDaemonRequest(
   const requestId = createEmbeddingDaemonRequestId();
   const request: EmbeddingDaemonRequest = {
     ...input,
+    // Direct search and warmup bypass the worker. Resolve in the caller so a
+    // daemon started by another project cannot impose its own environment.
+    requestedDevice: input.requestedDevice ?? resolveLocalRuntimeDevice(input.embedding, input.texts.length === 1, env),
     protocolVersion: EMBEDDING_DAEMON_PROTOCOL_VERSION,
     requestId,
     token: state.token,

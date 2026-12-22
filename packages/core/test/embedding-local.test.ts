@@ -22,9 +22,10 @@ function createEmbedding(local: MemoryEmbeddingConfig["local"] = {}): MemoryEmbe
   };
 }
 
-test("default local embedding uses Jina at 768 dimensions while preserving Snowflake alternatives", () => {
-  assert.equal(DEFAULT_LOCAL_EMBEDDING_MODEL, "jinaai/jina-embeddings-v2-base-zh");
-  assert.equal(DEFAULT_LOCAL_EMBEDDING_DIMENSIONS, 768);
+test("default local embedding uses Bekko a8m at 384 dimensions and preserves Jina and Snowflake dimensions", () => {
+  assert.equal(DEFAULT_LOCAL_EMBEDDING_MODEL, "hotchpotch/bekko-embedding-v1-a8m");
+  assert.equal(DEFAULT_LOCAL_EMBEDDING_DIMENSIONS, 384);
+  assert.equal(resolveDefaultLocalEmbeddingDimensions(DEFAULT_LOCAL_EMBEDDING_MODEL), 384);
   assert.equal(resolveDefaultLocalEmbeddingDimensions("jinaai/jina-embeddings-v2-base-zh"), 768);
   assert.equal(resolveDefaultLocalEmbeddingDimensions("Snowflake/snowflake-arctic-embed-m-v2.0"), 768);
   assert.equal(resolveDefaultLocalEmbeddingDimensions("Snowflake/snowflake-arctic-embed-xs"), 384);
@@ -142,34 +143,51 @@ test("runLocalEmbeddingWithFallback honors explicit cpu selection without gpu at
   assert.deepEqual(result.vectors, [[9, 8]]);
 });
 
-test("runLocalEmbeddingWithFallback splits large text sets into bounded batches", async () => {
-  const batchInputs: string[][] = [];
-  const texts = Array.from({ length: 35 }, (_, index) => `doc-${index}`);
+test("GPU batches group similar lengths, bound long inputs and restore vector order", async () => {
+  const texts = Array.from({ length: 48 }, (_, index) =>
+    String(index).padStart(2, "0") + "中".repeat([1500, 30, 700][index % 3]),
+  );
+  const sizes = new Map<number, number>();
   const result = await runLocalEmbeddingWithFallback({
     texts,
     dimensions: 2,
-    requestedDevice: "cpu",
-    createExtractor: async () =>
-      async (batch) => {
-        const batchTexts = Array.isArray(batch) ? batch : [batch];
-        batchInputs.push(batchTexts);
-        const flattened = batchTexts.flatMap((_, index) => [index + 1, index + 101]);
-        return {
-          data: flattened,
-        };
-      },
+    requestedDevice: "dml",
+    createExtractor: async () => async (input) => {
+      const batch = Array.isArray(input) ? input : [input];
+      assert.ok(batch.every((text) => text.length === batch[0].length));
+      sizes.set(batch[0].length, batch.length);
+      return { data: batch.flatMap((text) => [Number(text.slice(0, 2)), text.length]) };
+    },
   });
 
-  assert.equal(batchInputs.length, 9);
-  assert.equal(batchInputs[0]?.length, 4);
-  assert.equal(batchInputs[7]?.length, 4);
-  assert.equal(batchInputs[8]?.length, 3);
-  assert.equal(result.vectors.length, 35);
-  assert.deepEqual(result.vectors[0], [1, 101]);
-  assert.deepEqual(result.vectors[3], [4, 104]);
-  assert.deepEqual(result.vectors[31], [4, 104]);
-  assert.deepEqual(result.vectors[32], [1, 101]);
-  assert.deepEqual(result.vectors[34], [3, 103]);
+  assert.equal(result.device, "dml");
+  assert.deepEqual([sizes.get(32), sizes.get(702), sizes.get(1502)], [16, 8, 4]);
+  assert.deepEqual(result.vectors, texts.map((text, index) => [index, text.length]));
+});
+
+test("a later GPU failure re-embeds all inputs in bounded CPU batches", async () => {
+  const texts = Array.from({ length: 35 }, (_, index) => "x".repeat((index * 7) % 13 + 1));
+  let gpuBatches = 0;
+  const cpuBatches: number[] = [];
+  const result = await runLocalEmbeddingWithFallback({
+    texts,
+    dimensions: 1,
+    requestedDevice: "cuda",
+    createExtractor: async (device) => async (input) => {
+      const batch = Array.isArray(input) ? input : [input];
+      if (device === "cuda") {
+        if (++gpuBatches === 2) throw new Error("GPU out of memory");
+        return { data: batch.map(() => -1) };
+      }
+      cpuBatches.push(batch.length);
+      return { data: batch.map((text) => text.length) };
+    },
+  });
+
+  assert.equal(result.device, "cpu");
+  assert.equal(gpuBatches, 2);
+  assert.equal(Math.max(...cpuBatches), 4);
+  assert.deepEqual(result.vectors, texts.map((text) => [text.length]));
 });
 
 test("createLocalEmbeddingSession reuses one extractor across multiple runs", async () => {

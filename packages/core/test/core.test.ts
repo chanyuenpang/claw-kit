@@ -807,7 +807,7 @@ test("initProject creates a minimal .claw project scaffold", () => {
       embedding: {
         enabled: false,
         provider: "local",
-        model: "jinaai/jina-embeddings-v2-base-zh",
+        model: "hotchpotch/bekko-embedding-v1-a8m",
       },
     },
     gitnexus: true,
@@ -5514,7 +5514,7 @@ function enableFixtureEmbedding(root: string): void {
   fs.writeFileSync(configPath, JSON.stringify(config));
 }
 
-test("project memory refresh uses 768 dimensions for the default local embedding model", { concurrency: false }, () => {
+test("project memory refresh uses 384 dimensions for the default local embedding model", { concurrency: false }, () => {
   const root = createEmptyFixture("memory-default-local-embeddings");
   initProject({
     cwd: root,
@@ -5533,11 +5533,11 @@ test("project memory refresh uses 768 dimensions for the default local embedding
     const result = buildMemoryIndex({ cwd: root });
 
     assert.ok(result.embedding);
-    assert.equal(result.embedding.model, "jinaai/jina-embeddings-v2-base-zh");
+    assert.equal(result.embedding.model, "hotchpotch/bekko-embedding-v1-a8m");
     assert.equal(result.vectorIndex?.enabled, true);
     assert.equal(result.vectorIndex?.provider, "local");
-    assert.equal(result.vectorIndex?.model, "jinaai/jina-embeddings-v2-base-zh");
-    assert.equal(result.vectorIndex?.dimensions, 768);
+    assert.equal(result.vectorIndex?.model, "hotchpotch/bekko-embedding-v1-a8m");
+    assert.equal(result.vectorIndex?.dimensions, 384);
     assert.equal(result.vectorIndex?.chunkCount, 2);
   } finally {
     if (previousMockEnv === undefined) {

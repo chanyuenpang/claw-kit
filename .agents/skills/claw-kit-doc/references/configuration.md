@@ -44,8 +44,8 @@ Structured settings remain nested:
     "embedding": {
       "enabled": false,
       "provider": "local",
-      "model": "jinaai/jina-embeddings-v2-base-zh",
-      "outputDimensionality": 768
+      "model": "hotchpotch/bekko-embedding-v1-a8m",
+      "outputDimensionality": 384
     }
   }
 }
@@ -98,8 +98,12 @@ It does not report unavailable or require an index refresh. `memory.enabled` is
 still a separate overall memory control; do not disable it just to avoid embedding.
 
 The default local embedding model is
-`jinaai/jina-embeddings-v2-base-zh` with 768 output dimensions. Keep model and
-output dimensionality aligned when overriding it.
+`hotchpotch/bekko-embedding-v1-a8m` with 384 output dimensions. Projects that
+explicitly select `jinaai/jina-embeddings-v2-base-zh` retain 768 dimensions by
+default. To migrate, change the model and any explicit output dimensionality
+together, then run `claw search index --refresh` until `pendingFileCount` is zero.
+Automatic local queries use CPU. On Windows, indexing tries DirectML first
+and falls back to CPU. An explicit `memory.embedding.local.device` applies to both.
 
 ## Safe editing flow
 

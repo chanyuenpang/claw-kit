@@ -134,7 +134,7 @@ claw init
 6. **克隆目录：** 若目标路径（例如 `/tmp/claw-kit` 或 `/tmp/opencode/claw-kit`）已存在且非空，**先删或换路径**再 `git clone`。不要复用脏目录。
 7. **非适配器宿主：** 必须把标准 skills 拷到该宿主的 skill 目录。缺 skills = 引导块空转。
 8. **小任务可以不建 plan。** 随口 / 很小的活可以直接执行，不跑 `claw plan create`。这是预期行为。
-9. **Embedding / 向量缓存：** 启用项目回忆且走默认 embedding 路径时，可能拉取较大本地缓存（历史上 jina 量级约 **~614MB**）。应视为体积预告，而不是静默惊喜；产品默认仍可能调整。
+9. **本地向量缓存** — 语义检索需显式开启。默认模型 Bekko a8m 支持中文，输出 384 维向量，首次使用约需下载 **165 MB**。已明确指定 Jina 的项目会保留原模型。详见[实测对比与迁移说明](docs/search-model-comparison-results.md)。
 10. **OpenCode 冒烟仍在跟的现象：** `report capture` 可能出现 `JSON Parse error: Unexpected EOF`；若 `opencode run` 退出过快，knowledge 沉淀可能仍在排队未完成。不要假设每次会话都会完成沉淀。
 11. **CLI 与适配器版本** 可能不一致。以各包已发布的 `latest`（或你钉住的 marketplace ref）为准；本文不公布未核实的兼容矩阵。
 

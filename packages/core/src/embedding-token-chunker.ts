@@ -54,13 +54,19 @@ function splitTextIntoTokenWindows(
 
     const hardEnd = findLargestTokenSafeEnd(normalized, start, countTokens, targetTokens);
     const preferredEnd = findPreferredTextBoundary(normalized, start, hardEnd);
-    const end = preferredEnd > start ? preferredEnd : hardEnd;
-    const segment = normalized.slice(start, end).trim();
+    let end = preferredEnd > start ? preferredEnd : hardEnd;
+    let segment = normalized.slice(start, end).trim();
     if (!segment) {
       throw new Error("Tokenizer-aware embedding chunking could not make forward progress.");
     }
     if (countTokens(segment) > targetTokens) {
-      throw new Error("Tokenizer-aware embedding chunking produced a segment above the target token limit.");
+      // Cutting earlier at punctuation can break a merged token and cost more
+      // tokens. Recheck the original boundary after trimming.
+      end = hardEnd;
+      segment = normalized.slice(start, end).trim();
+      if (countTokens(segment) > targetTokens) {
+        throw new Error("Tokenizer-aware embedding chunking produced a segment above the target token limit.");
+      }
     }
     segments.push(segment);
     if (end >= normalized.length) {

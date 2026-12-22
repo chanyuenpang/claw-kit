@@ -243,6 +243,58 @@ test("cli search reuses one persistent embedding session across commands", { con
   assert.equal(new Set(events.map((event) => event.pid)).size, 1);
 });
 
+test("cli search reuses the reader but refreshes Bekko documents and honors each query's device", () => {
+  const root = createFixture("search-bekko-refresh");
+  const runtimeDir = path.join(root, "daemon-runtime");
+  const eventLog = path.join(runtimeDir, "events.jsonl");
+  const env = {
+    CLAW_EMBEDDING_DAEMON_RUNTIME_DIR: runtimeDir,
+    CLAW_EMBEDDING_DAEMON_TEST_MOCK: "1",
+    CLAW_EMBEDDING_DAEMON_EVENT_LOG: eventLog,
+    CLAW_EMBEDDING_DAEMON_IDLE_TTL_MS: "5000",
+    CLAW_SEARCH_DAEMON_IDLE_TTL_MS: "5000",
+    CLAW_SEARCH_PERSISTENT_READER: "1",
+    CLAW_EMBEDDING_PERSISTENT_WORKER: "1",
+    CLAW_EMBEDDING_DEVICE: "",
+    CLAW_EMBEDDING_LOCAL_DEVICE: "",
+    CLAW_EMBEDDING_MOCK: "0",
+  };
+  runClaw(["init", "--name", "Search Bekko Refresh"], root, env);
+  const override = path.join(root, ".claw", "project-override.json");
+  const truth = path.join(root, ".claw", "truth");
+  const oldDoc = path.join(truth, "old.md");
+  fs.writeFileSync(oldDoc, "旧港渡口只在白天通航");
+  // Keep index generation out of the query daemon's device log.
+  const refresh = () => runClaw(["search", "index", "--refresh"], root, { ...env, CLAW_EMBEDDING_MOCK: "1" });
+  fs.writeFileSync(override, JSON.stringify({ memory: { embedding: { enabled: true, model: "jinaai/jina-embeddings-v2-base-zh" } } }));
+  assert.equal((refresh().vectorIndex as JsonRecord).dimensions, 768);
+  fs.writeFileSync(override, JSON.stringify({ memory: { embedding: { enabled: true } } }));
+  const index = refresh().vectorIndex as JsonRecord;
+  assert.equal(index.model, "hotchpotch/bekko-embedding-v1-a8m");
+  assert.equal(index.dimensions, 384);
+
+  const first = runClaw(["search", "--query", "夜间怎么乘船过河"], root, { ...env, CLAW_EMBEDDING_LOCAL_DEVICE: "dml" });
+  assert.match(String((first.results as JsonRecord[])[0].snippet), /旧港渡口/);
+  const readerId = () => JSON.parse(fs.readFileSync(path.join(runtimeDir, "search-reader", "state.json"), "utf8")).instanceId;
+  const initialReader = readerId();
+  fs.unlinkSync(oldDoc);
+  fs.writeFileSync(path.join(truth, "new.md"), "西岸码头全天开放");
+  // The document transaction commits before the embedding worker runs.
+  runClawExpectFailure(["search", "index", "--refresh"], root, {
+    ...env, CLAW_EMBEDDING_MOCK: "1", CLAW_EMBEDDING_WORKER_TIMEOUT_MS: "1",
+  });
+  const interrupted = runClaw(["search", "--query", "夜间怎么乘船过河"], root, env);
+  assert.deepEqual(interrupted.results, []);
+  refresh();
+  const second = runClaw(["search", "--query", "旧港渡口停航后去哪里乘船"], root, env);
+  assert.equal(readerId(), initialReader);
+  const results = second.results as JsonRecord[];
+  assert.equal(results.length, 1);
+  assert.match(String(results[0].snippet), /西岸码头/);
+  const events = fs.readFileSync(eventLog, "utf8").trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.deepEqual(events.filter(e => e.event === "session.created").map(e => e.requestedDevice), ["dml", "cpu"]);
+});
+
 test("cli search rejects task-local scope flags", () => {
   const root = createFixture("search-project-only");
   runClaw(["init", "--name", "Search Project Only"], root);

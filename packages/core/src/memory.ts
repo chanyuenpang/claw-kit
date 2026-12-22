@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ import { resolveProjectContext } from "./context.js";
 import { resolveEmbeddingOutputDirectory } from "./runtime-directory.js";
 import { resolveDefaultLocalEmbeddingDimensions } from "./embedding-defaults.js";
 import { requestPersistentEmbedding } from "./embedding-daemon-protocol.js";
+import type { LocalExecutionDevice } from "./embedding-local.js";
 import { ClawError } from "./errors.js";
 import { readTextFile } from "./io.js";
 import { analyzeKnowledgeDocument, type KnowledgeState } from "./knowledge-document.js";
@@ -54,6 +56,7 @@ type MarkdownEmbeddingChunk = {
 };
 
 type ProjectDocSearchSignals = {
+  matchedContentTerms: string[];
   matchedTerms: string[];
   strongMatchedTerms: string[];
   weakMatchedTerms: string[];
@@ -85,11 +88,23 @@ type ProjectStoredVectorRow = {
 };
 
 const persistentMemoryDatabases = new Map<string, DatabaseSync>();
-const projectVectorRowsByDatabase = new WeakMap<DatabaseSync, {
+type ProjectSearchDocument = ReturnType<typeof prepareSearchDocument>;
+type ProjectSearchSnapshot = {
   indexedAt: string | null;
-  compactVectorStorage: boolean;
-  rows: ProjectStoredVectorRow[];
-}>();
+  documents: ProjectSearchDocument[];
+  vectors?: { compact: boolean; rows: ProjectStoredVectorRow[] };
+};
+const projectSearchSnapshots = new WeakMap<DatabaseSync, ProjectSearchSnapshot>();
+
+// Concurrent CLI requests share a reader. A null override explicitly clears
+// the device inherited from the command that originally started the reader.
+export const searchDeviceOverride = new AsyncLocalStorage<LocalExecutionDevice | null>();
+
+function embeddingWorkerEnvironment(): NodeJS.ProcessEnv {
+  const override = searchDeviceOverride.getStore();
+  if (override === undefined) return process.env;
+  return { ...process.env, CLAW_EMBEDDING_LOCAL_DEVICE: override ?? undefined, CLAW_EMBEDDING_DEVICE: undefined };
+}
 
 export type ProjectEmbeddingWarmupResult = {
   warmed: boolean;
@@ -210,6 +225,11 @@ function syncProjectMemoryIndex(
 
   db.exec("BEGIN");
   try {
+    // Withdraw the old snapshot atomically with the document changes. Vector
+    // generation runs outside this transaction and may take minutes or fail.
+    if (requiresVectorReset || docsToDelete.length || limitedDocsToInsert.length) {
+      deleteMetadata(db, "indexed_at");
+    }
     deleteDocsById(db, docsToDelete.map((doc) => doc.id));
     if (requiresVectorReset) {
       db.exec("DELETE FROM doc_embeddings;");
@@ -423,7 +443,7 @@ async function primePersistentProjectQueryEmbedding(
       embedding,
       texts: [identity.normalizedQueryText],
       projectCwd: project.projectRoot,
-    });
+    }, embeddingWorkerEnvironment());
   } catch {
     return null;
   }
@@ -1292,7 +1312,7 @@ function runEmbeddingWorker(input: {
         outputPath,
       }),
       encoding: "utf-8",
-      env: process.env,
+      env: embeddingWorkerEnvironment(),
       maxBuffer: 10 * 1024 * 1024,
       timeout: resolveEmbeddingWorkerTimeoutMs(),
       windowsHide: true,
@@ -1366,6 +1386,41 @@ function resolveEmbeddingDimensions(embedding: MemoryEmbeddingConfig, fallback: 
   return fallback > 0 ? fallback : 1536;
 }
 
+function prepareSearchDocument(row: { source_path: string; kind: string; content: string }) {
+  const fileName = path.basename(row.source_path).toLowerCase();
+  const title = extractDocumentTitle(row.content, fileName);
+  const trimmed = row.content.trim();
+  // Count Unicode code points without allocating an array of every character.
+  const surrogatePairs = trimmed.match(/[\u{10000}-\u{10ffff}]/gu)?.length ?? 0;
+  return {
+    source_path: row.source_path,
+    kind: row.kind,
+    snippet: buildSnippet(row.content),
+    normalizedContent: row.content.toLowerCase(),
+    normalizedLength: Math.max(trimmed.length - surrogatePairs, 1),
+    normalizedPath: row.source_path.toLowerCase(),
+    fileName,
+    title,
+    titleFeatures: buildTitleLexicalFeatures(title),
+  };
+}
+
+function loadProjectSearchSnapshot(db: DatabaseSync): ProjectSearchSnapshot {
+  // Document and vector data share the same refresh boundary. Query cache
+  // writes also change SQLite's data_version and must not evict the index.
+  const persistent = process.env.CLAW_SEARCH_DAEMON === "1";
+  const indexedAt = persistent ? getMetadata(db, "indexed_at") : null;
+  const cached = projectSearchSnapshots.get(db);
+  if (indexedAt && cached?.indexedAt === indexedAt) return cached;
+  if (cached) projectSearchSnapshots.delete(db);
+
+  const rows = db.prepare("SELECT source_path, kind, content FROM docs").all() as
+    Array<{ source_path: string; kind: string; content: string }>;
+  const snapshot = { indexedAt, documents: rows.map(prepareSearchDocument) };
+  if (indexedAt) projectSearchSnapshots.set(db, snapshot);
+  return snapshot;
+}
+
 function searchProjectMemoryHybrid(
   db: DatabaseSync,
   query: string,
@@ -1404,22 +1459,20 @@ function searchProjectMemoryHybrid(
   const queryIntent = buildProjectQueryIntent(query);
   const temporalIntent = detectTemporalQueryIntent(query);
   const candidateLimit = Math.max(limit * PROJECT_SEARCH_CANDIDATE_MULTIPLIER, 40);
-  const projectDocs = db
-    .prepare("SELECT source_path, kind, content FROM docs")
-    .all() as Array<{ source_path: string; kind: string; content: string }>;
+  const snapshot = loadProjectSearchSnapshot(db);
+  const features = {
+    query: query.trim(),
+    titleFeatures: buildTitleLexicalFeatures(query.trim()),
+    terms: queryIntent.terms.map((term) => term.toLowerCase()),
+    strongTerms: queryIntent.strongTerms.map((term) => term.toLowerCase()),
+    weakTerms: queryIntent.weakTerms.map((term) => term.toLowerCase()),
+    entityPhrases: queryIntent.entityPhrases.map(normalizeComparableTitle),
+  };
   const docSignals = new Map(
-    projectDocs.map((row) => [
-      row.source_path,
-      buildProjectSearchSignals({
-        sourcePath: row.source_path,
-        content: row.content,
-        query,
-        queryIntent,
-      }),
-      ]),
+    snapshot.documents.map((doc) => [doc.source_path, buildProjectSearchSignals(doc, features)]),
   );
-  const ftsRows = searchProjectMemoryKeywords(db, query, candidateLimit);
-  const signalRows = searchProjectMemorySignals(projectDocs, docSignals, candidateLimit);
+  const ftsRows = searchProjectMemoryKeywords(db, query, candidateLimit, snapshot.documents, docSignals);
+  const signalRows = searchProjectMemorySignals(snapshot.documents, docSignals, candidateLimit);
   const lexicalFastPath = tryProjectLexicalFastPath({
     query,
     queryIntent,
@@ -1429,6 +1482,7 @@ function searchProjectMemoryHybrid(
     limit,
   });
   if (lexicalFastPath) {
+    hydrateKeywordSnippets(db, lexicalFastPath, ftsRows);
     return {
       results: lexicalFastPath,
       telemetry: {
@@ -1460,7 +1514,7 @@ function searchProjectMemoryHybrid(
   }>();
   const compactVectorStorage = getMetadata(db, "embedding_vector_storage")
     === PROJECT_EMBEDDING_VECTOR_STORAGE_VERSION;
-  const vectorRows = loadProjectVectorRows(db, compactVectorStorage);
+  const vectorRows = loadProjectVectorRows(db, compactVectorStorage, snapshot);
   const normalizedQueryEmbedding = normalizeEmbedding(queryEmbedding.vector);
   const vectorScanStartedAt = performance.now();
   let vectorCount = 0;
@@ -1546,7 +1600,7 @@ function searchProjectMemoryHybrid(
     fused.set(row.source_path, {
       sourcePath: row.source_path,
       kind: existing?.kind ?? row.kind,
-      snippet: row.snippet || existing?.snippet || "",
+      snippet: "",
       score: nextScore + (existing ? 0 : (signals?.exactBoost ?? 0)),
       vectorRank: existing?.vectorRank,
       textRank: index + 1,
@@ -1571,6 +1625,7 @@ function searchProjectMemoryHybrid(
   });
 
   const results = rerankProjectSearchCandidates(Array.from(fused.values()), docSignals, limit);
+  hydrateKeywordSnippets(db, results, ftsRows);
   hydrateMissingVectorSnippets(db, results, new Map(selectedVectorCandidates));
   const fusionMs = performance.now() - fusionStartedAt;
   return {
@@ -1590,7 +1645,9 @@ function searchProjectMemoryHybrid(
 function loadProjectVectorRows(
   db: DatabaseSync,
   compactVectorStorage: boolean,
+  snapshot: ProjectSearchSnapshot,
 ): Iterable<ProjectStoredVectorRow> {
+  if (snapshot.vectors?.compact === compactVectorStorage) return snapshot.vectors.rows;
   const statement = compactVectorStorage
     ? db.prepare(
         [
@@ -1604,16 +1661,11 @@ function loadProjectVectorRows(
           "FROM doc_embeddings",
         ].join(" "),
       );
-  if (process.env.CLAW_SEARCH_DAEMON !== "1") {
+  if (!snapshot.indexedAt) {
     return statement.iterate() as Iterable<ProjectStoredVectorRow>;
   }
-  const indexedAt = getMetadata(db, "indexed_at");
-  const cached = projectVectorRowsByDatabase.get(db);
-  if (cached?.indexedAt === indexedAt && cached.compactVectorStorage === compactVectorStorage) {
-    return cached.rows;
-  }
   const rows = statement.all() as ProjectStoredVectorRow[];
-  projectVectorRowsByDatabase.set(db, { indexedAt, compactVectorStorage, rows });
+  snapshot.vectors = { compact: compactVectorStorage, rows };
   return rows;
 }
 
@@ -1623,7 +1675,7 @@ function hydrateMissingVectorSnippets(
   vectorCandidates: Map<string, { docId: number; chunkIndex: number }>,
 ): void {
   const readChunk = db.prepare(
-    "SELECT chunk_text FROM doc_embeddings WHERE doc_id = ? AND chunk_index = ?",
+    "SELECT chunk_text FROM doc_embeddings WHERE doc_id = ? AND chunk_index = ? AND source_path = ?",
   );
   for (const result of results) {
     if (result.snippet) {
@@ -1633,7 +1685,7 @@ function hydrateMissingVectorSnippets(
     if (!candidate) {
       continue;
     }
-    const row = readChunk.get(candidate.docId, candidate.chunkIndex) as { chunk_text: string } | undefined;
+    const row = readChunk.get(candidate.docId, candidate.chunkIndex, result.sourcePath) as { chunk_text: string } | undefined;
     if (row) {
       result.snippet = buildSnippet(row.chunk_text);
     }
@@ -1644,7 +1696,7 @@ function tryProjectLexicalFastPath(input: {
   query: string;
   queryIntent: ReturnType<typeof buildProjectQueryIntent>;
   docSignals: Map<string, ProjectDocSearchSignals>;
-  ftsRows: Array<{ source_path: string; kind: string; snippet: string; score: number }>;
+  ftsRows: ProjectKeywordCandidate[];
   signalRows: Array<{ source_path: string; kind: string; snippet: string; score: number }>;
   limit: number;
 }): MemorySearchResultEntry[] | null {
@@ -1698,7 +1750,7 @@ function tryProjectLexicalFastPath(input: {
     candidates.set(row.source_path, {
       sourcePath: row.source_path,
       kind: row.kind,
-      snippet: row.snippet,
+      snippet: "",
       score: reciprocalRankScore(index + 1, 0.85) + (input.docSignals.get(row.source_path)?.exactBoost ?? 0),
       textRank: index + 1,
     });
@@ -1836,11 +1888,44 @@ function writeProjectQueryEmbeddingCache(
   ).run(PROJECT_QUERY_EMBEDDING_CACHE_LIMIT);
 }
 
+type KeywordSnippet = string | { rowid: number; query: string };
+type ProjectKeywordCandidate = {
+  source_path: string;
+  kind: string;
+  snippets: KeywordSnippet[];
+};
+
+function hydrateKeywordSnippets(
+  db: DatabaseSync,
+  results: MemorySearchResultEntry[],
+  candidates: ProjectKeywordCandidate[],
+): void {
+  if (!candidates.length) return;
+  // Highlight only the winners. Preserve the longest snippet across matching
+  // keyword steps, including the original first-match tie break.
+  const bySource = new Map(candidates.map(row => [row.source_path, row.snippets]));
+  // A concurrent refresh can reuse a deleted document's rowid for another path.
+  const highlight = db.prepare(
+    "SELECT snippet(docs_fts, 2, '[', ']', ' ... ', 18) AS snippet FROM docs_fts WHERE rowid = ? AND docs_fts MATCH ? AND source_path = ?",
+  );
+  for (const result of results) {
+    let longest = "";
+    for (const hit of bySource.get(result.sourcePath) ?? []) {
+      const text = typeof hit === "string" ? hit
+        : (highlight.get(hit.rowid, hit.query, result.sourcePath) as { snippet: string } | undefined)?.snippet;
+      if (text && text.length > longest.length) longest = text;
+    }
+    if (longest) result.snippet = longest;
+  }
+}
+
 function searchProjectMemoryKeywords(
   db: DatabaseSync,
   query: string,
   limit: number,
-): Array<{ source_path: string; kind: string; snippet: string; score: number }> {
+  documents: ProjectSearchDocument[],
+  signals: Map<string, ProjectDocSearchSignals>,
+): ProjectKeywordCandidate[] {
   const plan = buildProjectKeywordSearchPlan(query);
   if (plan.length === 0) {
     return [];
@@ -1848,7 +1933,7 @@ function searchProjectMemoryKeywords(
 
   const searchFts = db.prepare(
     [
-      "SELECT docs.source_path, docs.kind, snippet(docs_fts, 2, '[', ']', ' ... ', 18) AS snippet, bm25(docs_fts) AS score",
+      "SELECT docs.source_path, docs.kind, docs.id AS rowid, bm25(docs_fts) AS score",
       "FROM docs_fts",
       "JOIN docs ON docs.id = docs_fts.rowid",
       "WHERE docs_fts MATCH ?",
@@ -1858,10 +1943,7 @@ function searchProjectMemoryKeywords(
   );
   const bySource = new Map<
     string,
-    {
-      source_path: string;
-      kind: string;
-      snippet: string;
+    ProjectKeywordCandidate & {
       score: number;
       matchedTerms: Set<string>;
       exactMatches: number;
@@ -1869,12 +1951,15 @@ function searchProjectMemoryKeywords(
   >();
 
   for (const step of plan) {
-    const rows = collectProjectKeywordRows(db, searchFts, step, limit);
+    const rows = collectProjectKeywordRows(db, searchFts, step, limit, documents, signals);
     for (const row of rows) {
       const existing = bySource.get(row.source_path);
       if (!existing) {
         bySource.set(row.source_path, {
-          ...row,
+          source_path: row.source_path,
+          kind: row.kind,
+          score: row.score,
+          snippets: [row.snippet],
           matchedTerms: new Set(step.matchedTerms),
           exactMatches: step.matchedTerms.length > 1 ? 1 : 0,
         });
@@ -1883,9 +1968,7 @@ function searchProjectMemoryKeywords(
       if (row.score < existing.score) {
         existing.score = row.score;
       }
-      if (row.snippet && row.snippet.length > existing.snippet.length) {
-        existing.snippet = row.snippet;
-      }
+      existing.snippets.push(row.snippet);
       if (step.matchedTerms.length > 1) {
         existing.exactMatches += 1;
       }
@@ -1905,13 +1988,7 @@ function searchProjectMemoryKeywords(
       }
       return left.score - right.score;
     })
-    .slice(0, limit)
-    .map(({ source_path, kind, snippet, score }) => ({
-      source_path,
-      kind,
-      snippet,
-      score,
-    }));
+    .slice(0, limit);
 }
 
 function collectProjectKeywordRows(
@@ -1919,27 +1996,38 @@ function collectProjectKeywordRows(
   searchFts: ReturnType<DatabaseSync["prepare"]>,
   step: ReturnType<typeof buildProjectKeywordSearchPlan>[number],
   limit: number,
-): Array<{ source_path: string; kind: string; snippet: string; score: number }> {
-  const rows: Array<{ source_path: string; kind: string; snippet: string; score: number }> = [];
+  documents: ProjectSearchDocument[],
+  signals: Map<string, ProjectDocSearchSignals>,
+): Array<{ source_path: string; kind: string; snippet: KeywordSnippet; score: number }> {
+  const rows: Array<{ source_path: string; kind: string; snippet: KeywordSnippet; score: number }> = [];
   const seen = new Set<string>();
+  // For Han substrings the literal and SQLite LIKE matches coincide. Reuse
+  // content hits (never path hits), keeping SQL's distinct case rules for mixed terms.
+  const hanOnly = step.substringTerms.length > 0 && step.substringTerms.every((term) => /^\p{Script=Han}+$/u.test(term));
+  const matches = (sourcePath: string) => hanOnly
+    ? step.substringTerms.every((term) => signals.get(sourcePath)?.matchedContentTerms.includes(term))
+    : matchesAllSubstrings(db, sourcePath, step.substringTerms);
 
   if (step.query) {
     const ftsRows = searchFts.all(step.query, limit) as Array<{
       source_path: string;
       kind: string;
-      snippet: string;
+      rowid: number;
       score: number;
     }>;
     for (const row of ftsRows) {
-      if (matchesAllSubstrings(db, row.source_path, step.substringTerms)) {
-        rows.push(row);
+      if (matches(row.source_path)) {
+        rows.push({ ...row, snippet: { rowid: row.rowid, query: step.query } });
         seen.add(row.source_path);
       }
     }
   }
 
   if (step.substringTerms.length > 0) {
-    const substringRows = searchDocsBySubstring(db, step.substringTerms, limit);
+    const substringRows = hanOnly
+      ? documents.filter((doc) => matches(doc.source_path)).slice(0, limit)
+        .map(({ source_path, kind, snippet }) => ({ source_path, kind, snippet, score: 0 }))
+      : searchDocsBySubstring(db, step.substringTerms, limit);
     for (const row of substringRows) {
       if (!seen.has(row.source_path)) {
         rows.push(row);
@@ -1979,7 +2067,7 @@ function searchDocsBySubstring(
 }
 
 function searchProjectMemorySignals(
-  projectDocs: Array<{ source_path: string; kind: string; content: string }>,
+  projectDocs: ProjectSearchDocument[],
   docSignals: Map<string, ProjectDocSearchSignals>,
   limit: number,
 ): Array<{ source_path: string; kind: string; snippet: string; score: number }> {
@@ -2006,7 +2094,7 @@ function searchProjectMemorySignals(
     .map((row) => ({
       source_path: row.source_path,
       kind: row.kind,
-      snippet: buildSnippet(row.content),
+      snippet: row.snippet,
       score: 0,
     }));
 }
@@ -2176,36 +2264,25 @@ function rerankProjectSearchCandidates(
   return selected;
 }
 
-function buildProjectSearchSignals(input: {
-  sourcePath: string;
-  content: string;
-  query: string;
-  queryIntent: {
+function buildProjectSearchSignals(
+  doc: ProjectSearchDocument,
+  features: {
+    query: string;
+    titleFeatures: Set<string>;
     terms: string[];
     strongTerms: string[];
     weakTerms: string[];
     entityPhrases: string[];
-  };
-}): ProjectDocSearchSignals {
-  const normalizedQuery = input.query.trim();
-  const normalizedContent = input.content.toLowerCase();
-  const normalizedPath = input.sourcePath.toLowerCase();
-  const fileName = path.basename(input.sourcePath).toLowerCase();
-  const title = extractDocumentTitle(input.content, fileName);
-  const lowerTerms = input.queryIntent.terms.map((term) => term.toLowerCase());
-  const lowerStrongTerms = input.queryIntent.strongTerms.map((term) => term.toLowerCase());
-  const lowerWeakTerms = input.queryIntent.weakTerms.map((term) => term.toLowerCase());
+  },
+): ProjectDocSearchSignals {
+  const { normalizedContent, normalizedPath, normalizedLength, fileName, title } = doc;
+  const { query: normalizedQuery, terms: lowerTerms, strongTerms: lowerStrongTerms } = features;
   const matchedContentTerms = lowerTerms.filter((term) => normalizedContent.includes(term));
   const matchedPathTerms = lowerTerms.filter((term) => normalizedPath.includes(term));
   const matchedTerms = new Set([...matchedContentTerms, ...matchedPathTerms]);
-  const strongMatchedTerms = new Set(
-    lowerStrongTerms.filter((term) => normalizedContent.includes(term) || normalizedPath.includes(term)),
-  );
-  const weakMatchedTerms = new Set(
-    lowerWeakTerms.filter((term) => normalizedContent.includes(term) || normalizedPath.includes(term)),
-  );
+  const strongMatchedTerms = new Set(lowerStrongTerms.filter((term) => matchedTerms.has(term)));
+  const weakMatchedTerms = new Set(features.weakTerms.filter((term) => matchedTerms.has(term)));
   const matchedCharacters = Array.from(matchedTerms).reduce((sum, term) => sum + term.length, 0);
-  const normalizedLength = Math.max(Array.from(input.content.trim()).length, 1);
   const coverageRatio = lowerTerms.length > 0 ? matchedTerms.size / lowerTerms.length : 0;
   const strongCoverageRatio = lowerStrongTerms.length > 0 ? strongMatchedTerms.size / lowerStrongTerms.length : 0;
   const densityRatio = matchedCharacters / normalizedLength;
@@ -2215,12 +2292,13 @@ function buildProjectSearchSignals(input: {
     && (normalizedContent.includes(normalizedQuery.toLowerCase()) || normalizedPath.includes(normalizedQuery.toLowerCase()));
   const weakOnlyPenalty = strongMatchedTerms.size === 0 && weakMatchedTerms.size > 0 ? 0.012 : 0;
   const indexFilePenalty = isIndexLikeDocName(fileName) ? 0.06 : 0;
-  const titleMatchScore = calculateTitleMatchScore(normalizedQuery, title);
-  const entityTitleScore = calculateEntityTitleScore(input.queryIntent.entityPhrases, title);
-  const documentTypeScore = calculateDocumentTypeScore(normalizedQuery, input.sourcePath, title);
-  const genericPenalty = calculateGenericDocumentPenalty(normalizedQuery, input.sourcePath, fileName, title);
+  const titleMatchScore = calculateTitleMatchScore(features.titleFeatures, doc.titleFeatures);
+  const entityTitleScore = calculateEntityTitleScore(features.entityPhrases, title);
+  const documentTypeScore = calculateDocumentTypeScore(normalizedQuery, doc.source_path, title);
+  const genericPenalty = calculateGenericDocumentPenalty(normalizedQuery, doc.source_path, fileName, title);
 
   return {
+    matchedContentTerms,
     matchedTerms: Array.from(matchedTerms),
     strongMatchedTerms: Array.from(strongMatchedTerms),
     weakMatchedTerms: Array.from(weakMatchedTerms),
@@ -2253,10 +2331,10 @@ function buildProjectSearchSignals(input: {
 }
 
 function calculateEntityTitleScore(entityPhrases: string[], title: string): number {
+  if (!entityPhrases.length) return 0;
   const normalizedTitle = normalizeComparableTitle(title);
   let score = 0;
-  for (const phrase of entityPhrases) {
-    const normalizedPhrase = normalizeComparableTitle(phrase);
+  for (const normalizedPhrase of entityPhrases) {
     if (normalizedPhrase.length < 3) {
       continue;
     }
@@ -2288,9 +2366,7 @@ function extractDocumentTitle(content: string, fileName: string): string {
   return (heading?.replace(/^#{1,3}\s+/u, "") ?? path.parse(fileName).name).trim().toLowerCase();
 }
 
-function calculateTitleMatchScore(query: string, title: string): number {
-  const queryFeatures = buildTitleLexicalFeatures(query);
-  const titleFeatures = buildTitleLexicalFeatures(title);
+function calculateTitleMatchScore(queryFeatures: Set<string>, titleFeatures: Set<string>): number {
   if (queryFeatures.size === 0 || titleFeatures.size === 0) {
     return 0;
   }
@@ -2414,7 +2490,7 @@ function dotProductFloat32(left: number[], right: Uint8Array): number {
   if (right.byteOffset % Float32Array.BYTES_PER_ELEMENT === 0) {
     const view = new Float32Array(right.buffer, right.byteOffset, dimensions);
     for (let index = 0; index < dimensions; index += 1) {
-      dot += (left[index] ?? 0) * (view[index] ?? 0);
+      dot += left[index] * view[index];
     }
   } else {
     const view = new DataView(right.buffer, right.byteOffset, right.byteLength);
@@ -2447,9 +2523,10 @@ function cosineSimilarity(left: number[], right: number[]): number {
 }
 
 function buildSnippet(text: string): string {
-  const normalized = text.replace(/\s+/g, " ").trim();
-  if (normalized.length <= 180) {
-    return normalized;
+  // Most documents need only the first block. Expand for long whitespace runs.
+  for (let end = 256; ; end *= 2) {
+    const normalized = text.slice(0, end).replace(/\s+/g, " ").trim();
+    if (normalized.length > 180) return `${normalized.slice(0, 177)}...`;
+    if (end >= text.length) return normalized;
   }
-  return `${normalized.slice(0, 177)}...`;
 }

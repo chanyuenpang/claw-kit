@@ -17,6 +17,7 @@ type ResolveLocalDeviceOptions = {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   cudaAvailable?: boolean;
+  query?: boolean;
 };
 
 type RunLocalEmbeddingOptions = {
@@ -36,6 +37,15 @@ export type LocalEmbeddingSession = {
 type CreateLocalEmbeddingSessionOptions = Omit<RunLocalEmbeddingOptions, "texts">;
 
 const DEFAULT_LOCAL_EMBEDDING_BATCH_SIZE = 4;
+
+function localBatchSize(device: LocalExecutionDevice, longest: number): number {
+  // Length estimates padding cost only. The worker still splits by actual tokens.
+  if (device === "dml" || device === "cuda") {
+    if (longest <= 512) return 16;
+    if (longest <= 1024) return 8;
+  }
+  return DEFAULT_LOCAL_EMBEDDING_BATCH_SIZE;
+}
 
 function parsePositiveInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -70,14 +80,16 @@ export function parseLocalExecutionDevice(value: string | null | undefined): Loc
   return null;
 }
 
+export function localDeviceOverride(env: NodeJS.ProcessEnv): LocalExecutionDevice | null {
+  return parseLocalExecutionDevice(env.CLAW_EMBEDDING_LOCAL_DEVICE)
+    ?? parseLocalExecutionDevice(env.CLAW_EMBEDDING_DEVICE);
+}
+
 export function resolveLocalExecutionDevice(
   embedding: MemoryEmbeddingConfig,
   options: ResolveLocalDeviceOptions = {},
 ): LocalExecutionDevice {
-  const env = options.env ?? process.env;
-  const envOverride =
-    parseLocalExecutionDevice(env.CLAW_EMBEDDING_LOCAL_DEVICE) ??
-    parseLocalExecutionDevice(env.CLAW_EMBEDDING_DEVICE);
+  const envOverride = localDeviceOverride(options.env ?? process.env);
   if (envOverride) {
     return envOverride;
   }
@@ -85,6 +97,11 @@ export function resolveLocalExecutionDevice(
   const configuredDevice = parseLocalExecutionDevice(embedding.local?.device);
   if (configuredDevice) {
     return configuredDevice;
+  }
+
+  // Single-query latency is dominated by accelerator dispatch and transfer.
+  if (options.query) {
+    return "cpu";
   }
 
   const platform = options.platform ?? process.platform;
@@ -134,6 +151,10 @@ export async function createLocalEmbeddingSession(
   };
 
   const run = async (texts: string[]): Promise<LocalEmbeddingResult> => {
+    // Longest first bounds the padded width of each batch without re-tokenizing.
+    const order = texts.length > DEFAULT_LOCAL_EMBEDDING_BATCH_SIZE
+      ? texts.map((_, index) => index).sort((a, b) => texts[b].length - texts[a].length)
+      : null;
     let lastError: unknown = null;
     while (deviceIndex < devicesToTry.length) {
       const device = devicesToTry[deviceIndex] ?? options.requestedDevice;
@@ -143,25 +164,27 @@ export async function createLocalEmbeddingSession(
         }
         extractor ??= await options.createExtractor(device);
         activeDevice = device;
-        const vectors: number[][] = [];
-        for (let index = 0; index < texts.length; index += DEFAULT_LOCAL_EMBEDDING_BATCH_SIZE) {
-          const batch = texts.slice(index, index + DEFAULT_LOCAL_EMBEDDING_BATCH_SIZE);
+        const vectors = new Array<number[]>(texts.length);
+        for (let index = 0; index < texts.length;) {
+          const positions = order?.slice(index, index + localBatchSize(device, texts[order[index]].length));
+          const batch = positions?.map((i) => texts[i]) ?? texts;
           const result = await extractor(batch, {
             pooling: "mean",
             normalize: true,
           });
           const rawData = Array.from(result.data as ArrayLike<number>);
-          const inferredDimensions = batch.length > 0 ? Math.floor(rawData.length / batch.length) : 0;
+          const inferredDimensions = Math.floor(rawData.length / batch.length);
           const dimensions = options.dimensions > 0 ? options.dimensions : inferredDimensions;
-          vectors.push(...batch.map((_, textIndex) => {
+          for (let textIndex = 0; textIndex < batch.length; textIndex += 1) {
             const start = textIndex * inferredDimensions;
             const end = start + Math.min(dimensions, inferredDimensions);
             const vector = rawData.slice(start, end);
             if (vector.length < dimensions) {
               vector.push(...Array.from({ length: dimensions - vector.length }, () => 0));
             }
-            return vector;
-          }));
+            vectors[positions?.[textIndex] ?? textIndex] = vector;
+          }
+          index += batch.length;
         }
         return {
           dimensions: options.dimensions,

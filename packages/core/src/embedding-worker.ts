@@ -12,6 +12,7 @@ import {
 import {
   createConfiguredLocalEmbeddingSession,
   resolveEmbeddingDimensions,
+  resolveLocalRuntimeDevice,
 } from "./embedding-local-runtime.js";
 import { resolveLocalTokenizerMaxLength } from "./embedding-local.js";
 import { splitTextsIntoTokenWindows, type EmbeddingTextSegment } from "./embedding-token-chunker.js";
@@ -90,9 +91,11 @@ async function buildLocalOutput(input: WorkerInput): Promise<WorkerOutput> {
     ? await splitLocalEmbeddingTexts(input)
     : input.texts.map((text, sourceTextIndex) => ({ sourceTextIndex, text }));
   const texts = segments.map((segment) => segment.text);
+  const requestedDevice = resolveLocalRuntimeDevice(input.embedding, !input.splitIntoTokenWindows && texts.length === 1);
   try {
     const persistent = await requestPersistentEmbedding({
       embedding: input.embedding,
+      requestedDevice,
       texts,
       projectCwd: process.cwd(),
     });
@@ -110,7 +113,7 @@ async function buildLocalOutput(input: WorkerInput): Promise<WorkerOutput> {
     // Transport and startup failures fall back to the original one-shot path.
   }
 
-  const session = await createConfiguredLocalEmbeddingSession(input.embedding, process.cwd());
+  const session = await createConfiguredLocalEmbeddingSession(input.embedding, process.cwd(), requestedDevice);
   try {
     const output = await session.run(texts);
     return { dimensions: output.dimensions, vectors: output.vectors, segments, runtime: "one_shot" };

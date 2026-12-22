@@ -136,7 +136,7 @@ Facts only — sourced from install verification and clean-machine QA (2026-10-1
 6. **Clone directory:** if the target path (e.g. `/tmp/claw-kit` or `/tmp/opencode/claw-kit`) already exists and is non-empty, **remove it or pick another path** before `git clone`. Do not reuse a dirty tree.
 7. **Non-adapter hosts:** you must copy the standard skills into the host's skill directory. Missing skills = empty bootstrap behavior.
 8. **Small tasks may skip plans.** Casual / tiny work can execute without `claw plan create`. That is expected.
-9. **Embedding / vector cache:** enabling project recall with the default embedding path can pull a large local cache (historically on the order of ~**614MB** for jina). Treat that as a size warning, not a silent surprise; product defaults may still evolve.
+9. **Local embedding cache** — Semantic recall is opt-in. The default Chinese-capable model, Bekko a8m (384 dimensions), downloads about **165 MB** on first use. Existing projects that explicitly select Jina keep that model. See the [comparison and migration notes](docs/search-model-comparison-results.md).
 10. **OpenCode smoke notes (still being tracked):** `report capture` may surface `JSON Parse error: Unexpected EOF`; knowledge deposition may still be queued if `opencode run` exits before the background writer finishes. Do not assume every session always deposits knowledge.
 11. **CLI vs adapter versions** can skew across packages. Prefer each package's published `latest` (or the pinned marketplace ref you intend); this README does not publish an unverified compatibility matrix.
 
