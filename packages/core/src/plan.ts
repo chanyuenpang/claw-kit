@@ -10,7 +10,7 @@ import { commitSubplanCreation, completeSubplanAndRestoreParent, createPlanRef, 
 import { buildDefaultProjectConfig, ensureProjectEnvironment } from "./init.js";
 import { assertSingleTaskActivation, currentPlanTask } from "./task-focus.js";
 import { isIntegrationHost, resolveHostIntegrationProfile } from "./integration-contract.js";
-import { readJsonFile, withFileLock, withSerializedAccess, writeJsonFile } from "./io.js";
+import { readWorkflowJson as readJsonFile, withFileLock, withSerializedAccess, writeWorkflowJson as writeJsonFile } from "./io.js";
 import { tryEndKnowledgePlan, tryLeaveKnowledgePlan, tryRegisterKnowledgePlan } from "./knowledge-sidecar.js";
 import { isSourceKnowledgeHost } from "./knowledge-assignments.js";
 import { buildPlanEvent } from "./plan-events.js";

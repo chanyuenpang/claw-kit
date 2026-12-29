@@ -18,7 +18,70 @@ export function serializeJsonFile(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** Only for mutable workflow records, never delivery receipts. The adjacent
+ * copy mirrors the *committed* state (not the previous, possibly active plan).
+ * The small repair lock also serializes a reader restoring a bad primary with
+ * writers that already hold their own plan/session/transition queue. */
+export function writeWorkflowJson(file: string, value: unknown): void {
+  const data = serializeJsonFile(value);
+  withFileLock(file + ".repair", () => {
+    const backup = file + ".bak";
+    // Stage both copies. A surviving pending file means a crash interrupted
+    // publication: neither mirror can safely be assumed to be the latest.
+    const pending = backup + ".pending";
+    const interrupted = fs.existsSync(pending);
+    writeAtomicText(pending, data);
+    try { writeAtomicText(file, data); }
+    catch (error) {
+      if (!interrupted) fs.unlinkSync(pending);
+      throw error;
+    }
+    fs.renameSync(pending, backup);
+  });
+}
+
+export function readWorkflowJson<T>(file: string): T {
+  try { return readJsonFile<T>(file); }
+  catch (error) {
+    if (!(error instanceof SyntaxError) || !fs.existsSync(file + ".bak")) throw error;
+    return withFileLock(file + ".repair", () => {
+      try { return readJsonFile<T>(file); }
+      catch (current) { if (!(current instanceof SyntaxError)) throw current; }
+      if (!hasWorkflowBackup(file)) throw error;
+      const backup = readJsonFile<T>(file + ".bak");
+      preserveCorruptJson(file);
+      writeJsonFileAtomic(file, backup);
+      return backup;
+    });
+  }
+}
+
+export function hasWorkflowBackup(file: string): boolean {
+  if (fs.existsSync(file + ".bak.pending") || !fs.existsSync(file + ".bak")) return false;
+  try {
+    const value = readJsonFile<Record<string, unknown>>(file + ".bak");
+    return !!value && typeof value === "object" && !Array.isArray(value) &&
+      (typeof value.status === "string" && Array.isArray(value.tasks)
+        || value.schemaVersion === 1 && !!(value.owners || value.sessionKeyHash)
+        || value.schemaVersion === 2 && typeof value.agentSessionId === "string"
+        || value.version === 1 && !!value.bindings);
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
+export function preserveCorruptJson(file: string): string {
+  const destination = `${file}.${randomUUID()}.corrupt`;
+  fs.copyFileSync(file, destination, fs.constants.COPYFILE_EXCL);
+  return destination;
+}
+
 export function writeJsonFileAtomic(filePath: string, value: unknown): void {
+  writeAtomicText(filePath, serializeJsonFile(value));
+}
+
+function writeAtomicText(filePath: string, data: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporaryPath = path.join(
     path.dirname(filePath),
@@ -27,7 +90,7 @@ export function writeJsonFileAtomic(filePath: string, value: unknown): void {
   let descriptor: number | undefined;
   try {
     descriptor = fs.openSync(temporaryPath, "wx");
-    fs.writeFileSync(descriptor, serializeJsonFile(value), "utf-8");
+    fs.writeFileSync(descriptor, data, "utf-8");
     fs.fsyncSync(descriptor);
     fs.closeSync(descriptor);
     descriptor = undefined;

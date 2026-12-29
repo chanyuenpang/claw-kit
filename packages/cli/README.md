@@ -26,6 +26,24 @@ After installing the CLI, project search still needs one-time setup inside each 
 1. Run `claw context` so `.claw/project.json` is normalized and the default local embedding config is present.
 2. Run `claw search index --refresh` once so the local embedding model can be downloaded or reused and the first vector index can be built.
 
+## Recovering workflow storage
+
+Run `claw doctor` from the project for a read-only JSON check of active task
+files, bindings, owners and pending focus journals. Inspect `issues` even when
+the command returns normally. Back up the project and retained sessions, then
+run `claw doctor --repair` from the same profile and runtime, with other writers
+stopped. Recheck with `claw doctor`.
+
+Plan, owner, binding and session writes use synced temporary files and a
+same-revision `.bak` mirror. A `.bak.pending` indicates interrupted publication;
+an older mirror is not automatically rolled back over new progress. Recovery
+preserves damaged primaries as `.corrupt` files, quarantines malformed journals
+and can rebuild a broken owner index from exact retained session references.
+An unreadable plan without a usable mirror needs an independent backup. Do not
+clear the whole registry or rerun `plan.done` to fix an already completed plan.
+In a restored DSH session, inspect the plan with `plan.show` to receive any
+pending terminal projection. Recovery does not replay knowledge dispatch.
+
 ## Host startup context
 
 `claw context --host <host>` is the single structured startup-state entrypoint

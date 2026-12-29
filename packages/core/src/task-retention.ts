@@ -179,7 +179,12 @@ function listArchivedTasks(archiveTasksRoot: string): ArchivedTaskRecord[] {
     let taskName = child.taskName;
     let archivedPlanPath: string | undefined;
     if (fs.existsSync(rootPlanPath)) {
-      const plan = readJsonFile<PlanDocument>(rootPlanPath);
+      let plan: PlanDocument;
+      try { plan = readJsonFile<PlanDocument>(rootPlanPath); }
+      catch (error) {
+        if (error instanceof SyntaxError) continue; // retain damaged archives for recovery
+        throw error;
+      }
       completedAt = plan.completedAt;
       archivedPlanPath = rootPlanPath;
     } else {

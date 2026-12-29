@@ -68,6 +68,7 @@ export type CommandContext = {
   agentSessionId?: string;
   sessionKey?: string;
   currentPlan?: PlanRef;
+  recoveredCompletion?: ClawCommandResult;
   host?: string;
   mode: "stateless" | "session";
 };
@@ -774,6 +775,14 @@ export class ClawCommandService {
       expectedEnd: true,
       sessionStore: this.focusStore,
     });
+    if (completed.status === "end.completed" && !completed.parentPlan && isHostActionsHost(context.host as ClawHost | undefined)) {
+      context.recoveredCompletion = {
+        output: { planStatus: completed.status, plan: completed, recoveredCompletion: true },
+        hostActions: await this.codexActionsForPlan(context, {
+          ...current, command: "focus.recovered", plan: completed,
+        }),
+      };
+    }
   }
 
   private async editCurrentPlan(
@@ -869,12 +878,16 @@ export class ClawCommandService {
           ...(knowledgeDispatch ? { knowledgeDispatch } : {}),
         };
       } else {
-        await releaseCurrentPlanFocus({
-          project,
-          sessionKey,
-          expectedEnd: true,
-          sessionStore: this.focusStore,
-        });
+        try {
+          await releaseCurrentPlanFocus({ project, sessionKey, expectedEnd: true, sessionStore: this.focusStore });
+        } catch (error) {
+          // The root already committed. Do not turn an unfinished projection
+          // into a failed plan.done or withhold the native completion action.
+          if (result.planStatus !== "end.completed" || result.plan.parentPlan) throw error;
+          Object.assign(result, { focusReleaseDeferred: true, postCommandFailures: [serializeFailure(error, {
+            operation: "focus.end", origin: "cli", fallbackCode: "FOCUS_RELEASE_FAILED", fallbackOutcome: "unknown",
+          })] });
+        }
       }
       const knowledgeDispatch = this.finalizeEnteredEnds(context, [{
         ref: current,

@@ -5,11 +5,13 @@ import { listTaskDirectories } from "./context.js";
 import { ClawError, withExecutionFailure, type ClawExecutionFailure } from "./errors.js";
 import { applySessionBindingTransition, readSessionBoundPlanPath } from "./session-bindings.js";
 import {
-  readJsonFile,
+  readWorkflowJson as readJsonFile,
+  preserveCorruptJson,
+  writeJsonFileAtomic,
   serializeJsonFile,
   withSerializedAccess,
   withSerializedQueue,
-  writeJsonFile,
+  writeWorkflowJson as writeJsonFile,
 } from "./io.js";
 import { ensureInsideDir, normalizePlanFile } from "./paths.js";
 import type { PlanDocument, PlanLeaveReason, ProjectContext } from "./types.js";
@@ -51,7 +53,8 @@ export type FocusSessionRecord = {
 export interface FocusSessionStore {
   read(sessionKeyHash: string): FocusSessionRecord;
   buildPersistedRecord(sessionKeyHash: string, record: FocusSessionRecord): unknown;
-  /** Persist ordinary low-frequency state directly; no atomic-replace contract. */
+  /** Enumerate retained focus only for reconstruction of a damaged registry. */
+  retainedFocus?(project: ProjectContext): Iterable<FocusSessionRecord>;
   writePersisted(sessionKeyHash: string, persistedRecord: unknown): void;
   queuePath(sessionKeyHash: string): string;
   resourcePath(sessionKeyHash: string): string;
@@ -160,6 +163,14 @@ export class ProjectFocusSessionStore implements FocusSessionStore {
 
   resourcePath(sessionKeyHash: string): string {
     return path.join(focusTransitionsDirectory(this.project), "sessions", `${sessionKeyHash}.json`);
+  }
+
+  *retainedFocus(): Iterable<FocusSessionRecord> {
+    const dir = path.dirname(this.resourcePath(""));
+    if (!fs.existsSync(dir)) return;
+    for (const name of fs.readdirSync(dir)) {
+      if (/^[a-f0-9]{64}\.json$/i.test(name)) yield this.read(name.slice(0, -5));
+    }
   }
 }
 
@@ -657,12 +668,12 @@ async function commitFocusTransition(input: {
           },
           ...(input.binding ? { binding: input.binding } : {}),
         };
-        writeJsonFile(journalPath, journal);
+        writeJsonFileAtomic(journalPath, journal);
         failAt(input.testHooks, "after_prepared");
         Object.assign(execution, { phase: "commit", outcome: "unknown", effect: "unknown" });
         journal.phase = "applying";
         journal.updatedAt = new Date().toISOString();
-        writeJsonFile(journalPath, journal);
+        writeJsonFileAtomic(journalPath, journal);
         Object.assign(execution, { phase: "commit", outcome: "known", effect: "partial" });
         failAt(input.testHooks, "after_applying");
         let writtenPlanCount = 0;
@@ -687,7 +698,7 @@ async function commitFocusTransition(input: {
         failAt(input.testHooks, "after_session");
         journal.phase = "committed";
         journal.updatedAt = new Date().toISOString();
-        writeJsonFile(journalPath, journal);
+        writeJsonFileAtomic(journalPath, journal);
         Object.assign(execution, { phase: "post-commit", outcome: "known", effect: "committed" });
         failAt(input.testHooks, "after_committed");
         fs.unlinkSync(journalPath);
@@ -791,14 +802,14 @@ async function recoverProjectFocusTransitionsLocked(
           );
           journal.phase = "committed";
           journal.updatedAt = new Date().toISOString();
-          writeJsonFile(journalPath, journal);
+          writeJsonFileAtomic(journalPath, journal);
         }
         verifyAfterState(project, sessionStore, journal);
         fs.unlinkSync(journalPath);
         recovered.push(journal.transitionId);
         }));
     } catch (error) {
-      if (!(error instanceof ClawError) || error.code !== "FOCUS_RECOVERY_CONFLICT") throw error;
+      if (!(error instanceof SyntaxError) && (!(error instanceof ClawError) || error.code !== "FOCUS_RECOVERY_CONFLICT")) throw error;
       // A third-party edit means neither rollback nor roll-forward is safe.
       // Preserve the complete journal for inspection, but remove it from the
       // active recovery queue so one damaged transition cannot block every
@@ -808,7 +819,40 @@ async function recoverProjectFocusTransitionsLocked(
       quarantined.push(path.basename(journalPath, ".json"));
     }
   }
+  repairOwnerIndexLocked(project, sessionStore);
   return { recovered, discarded, quarantined };
+}
+
+/** The project focus queue excludes competing commits. Rebuild only a broken
+ * index, never infer ownership from task names, plan status, or old bindings.
+ * A plan with unreadable content still belongs to its original session. */
+function repairOwnerIndexLocked(project: ProjectContext, store: FocusSessionStore): void {
+  const file = focusOwnersPath(project);
+  if (!fs.existsSync(file)) return;
+  try { readJsonFile<PlanFocusRegistry>(file); return; }
+  catch (error) {
+    if (!(error instanceof SyntaxError) || !store.retainedFocus) throw error;
+    const owners: PlanFocusRegistry["owners"] = {};
+    const records = [store.retainedFocus(project)];
+    if (!(store instanceof ProjectFocusSessionStore)) records.push(new ProjectFocusSessionStore(project).retainedFocus());
+    for (const group of records) for (const record of group) {
+      const ref = record.currentPlan;
+      if (!ref || path.resolve(ref.projectRoot) !== path.resolve(project.projectRoot)
+        || (ref.scope ?? "project") !== project.scope) continue;
+      resolvePlanRefPath(project, ref);
+      const key = planIdentityHash(project, ref);
+      if (owners[key] && owners[key]!.sessionKeyHash !== record.sessionKeyHash) {
+        throw new ClawError("PLAN_FOCUS_CONFLICT", "Conflicting retained sessions; original registry preserved.");
+      }
+      owners[key] = { sessionKeyHash: record.sessionKeyHash, planRef: ref,
+        acquiredAt: record.updatedAt, updatedAt: record.updatedAt };
+    }
+    // The built-in project store cannot see external CLI session records.
+    // Only the combined registry scan can establish an empty project.
+    if (!Object.keys(owners).length && store instanceof ProjectFocusSessionStore) throw error;
+    preserveCorruptJson(file);
+    writeJsonFile(file, { schemaVersion: 1, owners } satisfies PlanFocusRegistry);
+  }
 }
 
 function verifyBindingState(project: ProjectContext, journal: FocusTransitionJournal, phase: FocusTransitionJournal["phase"]): void {
@@ -906,7 +950,8 @@ function throwRecoveryConflict(
 }
 
 function validateJournal(project: ProjectContext, journal: FocusTransitionJournal, journalPath: string): void {
-  if (journal.schemaVersion !== 1 || !journal.transitionId || !journal.sessionKeyHash) {
+  if (journal?.schemaVersion !== 1 || !journal.transitionId || !journal.sessionKeyHash
+    || !Array.isArray(journal.before?.plans) || !Array.isArray(journal.after?.plans)) {
     throw new ClawError("FOCUS_RECOVERY_CONFLICT", `Invalid focus transition journal: ${journalPath}`);
   }
   for (const entry of [...journal.before.plans, ...journal.after.plans]) {

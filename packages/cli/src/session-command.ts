@@ -20,6 +20,9 @@ const SESSION_COMMAND_QUEUE_TIMEOUT_MS = 30000;
  */
 export class SessionCommandExecutor {
   readonly service: ClawCommandService;
+  // The persistent adapter consumes command envelopes, not the open handshake.
+  // Keep only a one-shot projection, never an instruction to replay plan.done.
+  private readonly openedCompletions = new Map<string, NonNullable<CommandContext["recoveredCompletion"]>>();
   constructor(readonly registry: SessionRegistryV2) {
     this.service = new ClawCommandService(registry);
   }
@@ -27,12 +30,15 @@ export class SessionCommandExecutor {
   async withSession<T>(identity: SessionCommandIdentity, action: (context: CommandContext, hash: string) => Promise<T>, skipBusinessRecovery = false, queueTimeoutMs?: number): Promise<T> {
     const canonical = createSessionIdentity(identity.agentSessionId, identity.workdir);
     return this.registry.withExecution(canonical.sessionKeyHash, async () => {
-      await this.registry.open(canonical.agentSessionId, canonical.canonicalWorkdir, identity.client);
+      const attach = () => this.registry.open(canonical.agentSessionId, canonical.canonicalWorkdir, identity.client);
       const context: CommandContext = { cwd: canonical.canonicalWorkdir, agentSessionId: canonical.agentSessionId,
         sessionKey: sessionFocusKey(canonical), host: identity.client.host, mode: "session" };
       // Completion/receipt authority comes from the canonical claim, not focus.
       // Do not run business/focus recovery before that owner authenticates.
-      if (skipBusinessRecovery) return action(context, canonical.sessionKeyHash);
+      if (skipBusinessRecovery) {
+        await attach();
+        return action(context, canonical.sessionKeyHash);
+      }
       let projectAvailable = true;
       try {
         const project = resolveProjectContext(context.cwd);
@@ -44,6 +50,9 @@ export class SessionCommandExecutor {
       }
       const legacySession = resolveSessionWorkflowContext(context.agentSessionId, { readOnly: true, cwd: context.cwd });
       if (legacySession) await recoverProjectFocusTransitions({ project: legacySession, sessionStore: this.service.focusStore });
+      // Updating lastConnectedAt before roll-forward invalidates the journal's
+      // session hash and can leave the owner released but currentPlan retained.
+      await attach();
       if (projectAvailable || legacySession) await this.service.reconcileCanonicalFocus(context);
       return action(context, canonical.sessionKeyHash);
     }, { ...(queueTimeoutMs !== undefined ? { timeoutMs: queueTimeoutMs } : {}) });
@@ -55,7 +64,9 @@ export class SessionCommandExecutor {
       const currentPlan = !receiptOnly && session.currentPlan
         ? (await this.service.execute(context, { operation: "plan.show", input: { simple: true } })).output
         : undefined;
-      return { session, ...(currentPlan ? { currentPlan } : {}) };
+      if (context.recoveredCompletion) this.openedCompletions.set(hash, context.recoveredCompletion);
+      return { session, ...(currentPlan ? { currentPlan } : {}),
+        ...(context.recoveredCompletion ? { hostActions: context.recoveredCompletion.hostActions } : {}) };
     }, receiptOnly, SESSION_OPEN_QUEUE_TIMEOUT_MS);
   }
 
@@ -78,7 +89,16 @@ export class SessionCommandExecutor {
       return { schemaVersion: 1 as const, ...result };
     }
     return this.withSession(identity, async (context, hash) => {
+      const recovered = context.recoveredCompletion ?? this.openedCompletions.get(hash);
+      this.openedCompletions.delete(hash);
+      if (recovered && (request.operation === "plan.show" || request.operation === "plan.done")
+        && !this.registry.read(hash).currentPlan) {
+        return { schemaVersion: 1 as const, ...recovered };
+      }
       const result = await this.service.execute(context, request);
+      if ((result.output as { focusReleaseDeferred?: boolean })?.focusReleaseDeferred) {
+        return { schemaVersion: 1 as const, ...result }; // preserve any pending journal's session hash
+      }
       try { await this.registry.touch(hash); }
       catch (error) {
         const warning = serializeFailure(error, { fallbackCode: "SESSION_ACTIVITY_UPDATE_FAILED", operation: "session.activity.touch", origin: "cli", fallbackOutcome: "unknown" });

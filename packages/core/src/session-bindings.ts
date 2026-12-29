@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ClawError } from "./errors.js";
-import { readJsonFile, withFileLock, writeJsonFile } from "./io.js";
+import { readWorkflowJson as readJsonFile, withFileLock, writeWorkflowJson as writeJsonFile } from "./io.js";
 import { ensureInsideDir } from "./paths.js";
 import type { ProjectContext } from "./types.js";
 
@@ -48,6 +48,7 @@ export function pruneStaleSessionBindings(project: ProjectContext, nowMs = Date.
         const registry = readRegistry(project);
         removed.push(...Object.keys(registry.bindings));
         fs.unlinkSync(registryPath);
+        fs.rmSync(registryPath + ".bak", { force: true });
         return removed;
       }
     } catch {
@@ -146,6 +147,7 @@ function updateRegistry(project: ProjectContext, update: (registry: SessionBindi
     if (Object.keys(registry.bindings).length === 0) {
       if (fs.existsSync(registryPath)) {
         fs.unlinkSync(registryPath);
+        fs.rmSync(registryPath + ".bak", { force: true });
       }
       return;
     }

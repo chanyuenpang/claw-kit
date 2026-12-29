@@ -102,6 +102,7 @@ import { consumeBufferedHookInput } from "./knowledge-hook-preflight.js";
 import { isNativeKnowledgeFinalizationHost, resolveInvocationHost, withoutInvocationHost, type ClawHost } from "./invocation-host.js";
 import { type ClawSessionCommand } from "@veewo/claw-core";
 import { openPersistentSession } from "./session-command.js";
+import { diagnoseWorkflowStorage } from "./storage-doctor.js";
 
 const CLI_VERSION = readCliVersion();
 
@@ -123,6 +124,7 @@ const TOP_LEVEL_COMMANDS: { name: string; summary: string }[] = [
   { name: "context [--task <name>]", summary: "Resolve project context without initializing a missing project." },
   { name: "session clean [--expired]", summary: "Remove current or expired session workflow state." },
   { name: "check", summary: "Check and auto-correct .claw project protocol fields." },
+  { name: "doctor [--repair]", summary: "Inspect workflow JSON; opt in to backup and focus recovery." },
   { name: "config <get|set|unset> [options]", summary: "Read or change one team or personal project configuration key." },
   { name: "plan <subcommand> [options]", summary: "Plan lifecycle: create, start, edit, remove, wait, resume, leave, sync, show, done." },
   { name: "codex driver", summary: "Return the versioned code-mode driver used by the Codex adapter." },
@@ -195,6 +197,10 @@ const COMMAND_HELP: Record<string, HelpNode> = {
       "{script} session clean --expired",
     ],
     description: "Open a persistent claw command session or clean legacy ephemeral session workflow state.",
+  },
+  doctor: {
+    usage: ["{script} doctor [--repair]"],
+    description: "Read-only by default. --repair restores mirrored JSON, recovers pending focus journals and reconstructs damaged ownership from retained sessions. Unrecoverable plans remain untouched.",
   },
   check: {
     usage: ["{script} check"],
@@ -702,6 +708,10 @@ async function main(): Promise<void> {
         return;
       case "session":
         await runSession(args, effectiveHost);
+        return;
+      case "doctor":
+        if (args.length && (args.length !== 1 || args[0] !== "--repair")) throw new Error("Usage: claw doctor [--repair]");
+        printJson(await diagnoseWorkflowStorage(process.cwd(), args[0] === "--repair"));
         return;
       case "check":
         const checkResult = ensureProjectProtocol(process.cwd());

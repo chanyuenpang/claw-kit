@@ -1,4 +1,4 @@
-﻿# Task layout 与 session bindings
+# Task layout 与 session bindings
 
 <!-- state: current -->
 ## 结论
@@ -19,11 +19,21 @@
 - session 内 mutation 串行执行并隐式继承 workdir、agent session identity、host metadata 与 current-plan target。`search --dir <dir>` 只为单次搜索临时覆盖目录，不改变 session workdir、currentPlan 或 session identity。
 - 连接中断不自动重放 mutation，也不建立 durable response/host-action outbox。调用方（adapter 或直接执行方）把 in-flight outcome 标记为 unknown，返回精确的 `claw session open <dir> <session-id>` 恢复命令；重连后由 agent 使用 conditional simple view 或 `plan show --simple` 检查 canonical state。
 
-## Low-frequency focus persistence
+## Workflow JSON integrity and recovery
 
-Core focus commit/roll-forward writes (plans, owners, journal and built-in focus sessions) and CLI `SessionRegistryV2` records use direct JSON writes, not temporary-file replacement. Serialization completes before opening/truncating the destination. `FocusSessionStore.writePersisted` names the actual contract; serialization queues, identity checks, before/after hashes and no-replay rules remain unchanged. This removes rename-specific interruption points from ordinary create/end/session synchronization without adding retries, preflights or fallback branches.
+- Mutable workflow JSON for plans, owners, bindings, and persisted workflow sessions is published through `writeWorkflowJson` in `packages/core/src/io.ts`: serialize first, stage a pending backup, atomically replace the primary, then publish the committed mirror. A pending mirror marks an interrupted publication and is not considered a valid backup. Reads restore a syntactically damaged primary only from a validated, non-pending mirror while preserving the corrupt bytes. Short-lived focus journals use atomic writes without a mirror. Knowledge claim/delivery receipts are outside this helper.
+- Focus recovery replays only journaled before/after state under the existing resource queues. Invalid or conflicting focus journals are moved to the focus-transition quarantine so one bad journal is removed from the active recovery queue; it is not guessed or replayed. A damaged owner index is rebuilt only from retained session records with matching project/scope identity. Conflicting owners or absent authoritative retained-session evidence remain errors; plan names/status are not used to infer ownership. See `packages/core/src/focus-transitions.ts`.
+- `claw doctor` is read-only by default. `claw doctor --repair` opts into pending focus recovery, restoration of mirrored JSON, and owner-index reconstruction; plans without a valid mirror remain untouched and are reported as damaged/manual recovery. The command implementation is `packages/cli/src/storage-doctor.ts` and its public description is in `packages/cli/src/cli.ts`.
+- If a root plan has committed `end.completed` but focus release did not finish, reopening/recovery releases the focus without replaying plan completion. For supported Host-action integrations it returns the terminal Goal-completion action; recovery does not re-dispatch knowledge capture or completion side effects. This is covered by `packages/cli/test/focus-direct-write.test.ts`.
+- Focus-transition writes retain their queues, identity/hash checks, and no-replay rules. Atomic replacement can still fail; errors are surfaced rather than hidden by retries. The recovery path is scoped to demonstrably damaged workflow records and does not promise reconstruction of plan content without a valid mirror.
 
-The owner explicitly prefers lower operational interruption cost over theoretical crash safety for this low-frequency local state. A process/disk failure during direct writes can still leave partial JSON (including a journal) requiring manual recovery; current hash-based recovery does not repair arbitrary truncated content. No measured failure rate is available, and historical finalizer rename targets were redacted, so this is a verified focus-path optimization rather than proof that every finalizer EPERM has the same origin. Knowledge claim/delivery receipts and the global atomic helper are not changed. The CLI regression checks create → task completion → plan completion → focus release with replacement denied and confirms the terminal Host goal-sync action is still returned; it does not claim to repair already-orphaned Host goals.
+## Implementation anchors and verification
+
+- Atomic mirrored JSON and corrupt-file preservation: `packages/core/src/io.ts`.
+- Journal recovery, quarantine, and retained-session owner reconstruction: `packages/core/src/focus-transitions.ts`.
+- Diagnostic and opt-in repair command: `packages/cli/src/storage-doctor.ts`, `packages/cli/src/cli.ts`.
+- Terminal completion recovery and Host action: `packages/cli/src/command-service.ts`.
+- Targeted regression coverage for damaged owner/journal/plan coexistence, doctor repair idempotence, root Goal compensation without completion replay, and write denial: `packages/cli/test/focus-direct-write.test.ts`.
 
 ## 长期行为与边界
 

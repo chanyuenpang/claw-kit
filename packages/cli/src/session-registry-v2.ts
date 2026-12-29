@@ -9,9 +9,12 @@ import {
   type FocusSessionRecord,
   type FocusSessionStore,
   type PlanRef,
-  readJsonFile,
+  type ProjectContext,
+  hasWorkflowBackup,
+  readJsonFile as readRawJson,
+  readWorkflowJson as readJsonFile,
   withSerializedQueue,
-  writeJsonFile,
+  writeWorkflowJson as writeJsonFile,
 } from "@veewo/claw-core";
 
 export const SESSION_RECORD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -296,6 +299,27 @@ export class RegistryFocusSessionStore implements FocusSessionStore {
 
   constructor(registry: SessionRegistryV2) {
     this.registry = registry;
+  }
+
+  *retainedFocus(project: ProjectContext): Iterable<FocusSessionRecord> {
+    const root = path.join(this.registry.runtimeRoot, "sessions");
+    for (const key of fs.readdirSync(root)) {
+      if (!/^[0-9a-f]{64}$/.test(key)) continue;
+      const file = this.resourcePath(key);
+      if (!fs.existsSync(file)) continue;
+      let record: SessionRecordV2;
+      try { record = readRawJson<SessionRecordV2>(file); }
+      catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        if (!hasWorkflowBackup(file)) continue;
+        record = readRawJson<SessionRecordV2>(file + ".bak");
+      }
+      if (record?.currentPlan?.projectRoot !== project.projectRoot || record.schemaVersion !== 2) continue;
+      if (createSessionIdentity(record.agentSessionId, record.canonicalWorkdir).sessionKeyHash !== key) {
+        throw new ClawError("SESSION_IDENTITY_INVALID", "Cannot reconstruct focus from a mismatched session.");
+      }
+      yield { schemaVersion: 1, sessionKeyHash: key, currentPlan: record.currentPlan, updatedAt: record.updatedAt };
+    }
   }
 
   read(sessionKeyHash: string): FocusSessionRecord {
