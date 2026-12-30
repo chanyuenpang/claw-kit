@@ -62,10 +62,10 @@ export const configGuideContent = {
       {
         id: "knowledgeWriter",
         group: "Workflow",
-        title: "Auto-doc writer model and reasoning",
-        summary: "Configures the Codex SDK writer used after a plan closes.",
-        detail: "Set model to null to use the SDK default. reasoningEffort accepts minimal, low, medium, high, or xhigh. datedSectionsToKeep caps only complete dated evolution sections in documents changed by the built-in writer; the default is 6.",
-        example: `"knowledgeWriter": { "externalSkills": [], "model": null, "reasoningEffort": "medium", "datedSectionsToKeep": 6 }`
+        title: "Finalizer model and reasoning",
+        summary: "The Codex finalizer defaults to gpt-6.1-terra with high reasoning effort.",
+        detail: "Set knowledgeWriterByHost.codex.model to null to let Codex select the model. Set reasoningEffort there to minimal, low, medium, high, or xhigh. The built-in writer keeps up to 6 dated sections by default.",
+        example: `"knowledgeWriterByHost": { "codex": { "model": "gpt-6.1-terra", "reasoningEffort": "high" } }`
       },
       {
         id: "defaultPlanTemplate",
@@ -199,10 +199,10 @@ export const configGuideContent = {
       {
         id: "knowledgeWriter",
         group: "工作流",
-        title: "auto-doc writer 的模型与思考深度",
-        summary: "配置 plan closeout 后由 Codex SDK 启动的知识 writer。",
-        detail: "model 为 null 时使用 SDK 默认模型；reasoningEffort 可选 minimal、low、medium、high 或 xhigh。datedSectionsToKeep 只限制内置 writer 本次改动文档中的完整 dated 演化区块数量，默认值为 6。",
-        example: `"knowledgeWriter": { "externalSkills": [], "model": null, "reasoningEffort": "medium", "datedSectionsToKeep": 6 }`
+        title: "知识收尾模型与推理强度",
+        summary: "Codex 的知识收尾默认使用 gpt-6.1-terra，推理强度为 high。",
+        detail: "将 knowledgeWriterByHost.codex.model 设为 null 可让 Codex 自行选择模型。该层的 reasoningEffort 可选 minimal、low、medium、high 或 xhigh。内置 writer 默认最多保留 6 个带日期的演化区块。",
+        example: `"knowledgeWriterByHost": { "codex": { "model": "gpt-6.1-terra", "reasoningEffort": "high" } }`
       },
       {
         id: "defaultPlanTemplate",

@@ -14,7 +14,7 @@ const ANTIGRAVITY_HOST_IDENTITY = [
 
 const ANTIGRAVITY_ROUTE_BANNER = [
   `Antigravity route: run claw workflow and knowledge operations through \`run_command\` using \`node ${JSON.stringify(bridgeScript)} <args...>\` without \`--host\`.`,
-  "Keep `update_steps` aligned as a one-way progress projection of the active plan, and dispatch `knowledgeDispatch` by reusing the existing `claw-knowledge-writer` via `send_message` (or launching one via `invoke_subagent` if none exists).",
+  "Keep `update_steps` aligned as a one-way progress projection of the active plan, and dispatch `knowledgeDispatch` by reusing the existing `claw-knowledge-writer` via `send_message` (or launching one via `invoke_subagent` passing `Model` from `knowledgeDispatch.model` when supported, defaulting to `\"Gemini Helium (High)\"` and falling back to `\"flash_lite\"`, if none exists).",
 ].join(" ");
 
 const payload = await readStdin();

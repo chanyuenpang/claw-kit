@@ -1796,7 +1796,7 @@ async function runPlan(args: string[], effectiveHost: ClawHost | undefined): Pro
         && result.knowledgeFinalizeId
       )
           ? buildSourceKnowledgeDispatch({
-            host: effectiveHost as "codex" | "cindy" | "dsh",
+            host: effectiveHost as "codex" | "cindy" | "dsh" | "antigravity",
             dispatchId: result.knowledgeFinalizeId,
             sourceSessionKey: ownerSessionKey, sourcePlan: current.planPath, sourcePlanTitle: current.plan.title,
             projectRoot: project.projectRoot,
@@ -1914,7 +1914,7 @@ async function runPlan(args: string[], effectiveHost: ClawHost | undefined): Pro
         && result.knowledgeFinalizeId
       )
           ? buildSourceKnowledgeDispatch({
-            host: effectiveHost as "codex" | "cindy" | "dsh",
+            host: effectiveHost as "codex" | "cindy" | "dsh" | "antigravity",
             dispatchId: result.knowledgeFinalizeId,
             sourceSessionKey: ownerSessionKey, sourcePlan: current.planPath, sourcePlanTitle: current.plan.title,
             projectRoot: currentProject.projectRoot,

@@ -14,8 +14,8 @@ Use one project-level object:
 
 - Execution routing is fixed by the invoking host; legacy `knowledgeWriter.executionPolicy` is compatibility input, not a current launcher selector. Host-specific orchestration is owned by `hook-owned-two-phase-knowledge-finalization.md` and `docs/2026-10-02-fixed-host-knowledge-closeout.md`.
 - `knowledgeWriter.externalSkills`: ordered external governance skills materialized as sequential required canonical-maintenance assignments. A failed required assignment prevents later canonical assignments from starting. An empty or absent list selects the hidden Core built-in governance contract rather than a discoverable skill.
-- `knowledgeWriter.model`: `null` uses the host runner default; a value is snapshotted into each finalization job as a best-effort model preference, not an exact-match execution requirement.
-- `knowledgeWriter.reasoningEffort`: defaults to `medium` and is snapshotted as a best-effort effort preference. A launcher may omit or adapt an unsupported effort/model before admission, provided it records the applied recipe honestly; this cannot relax permission, capture, claim, or unknown-delivery safety.
+- `knowledgeWriter.model`: a value is a best-effort model preference, not an exact-match execution requirement. Host-specific resolution, including host defaults (Codex and Antigravity) on shared `null` and explicit host `null` overrides, is owned by [writer configuration Truth](../features/external-writer-skill-config.md).
+- `knowledgeWriter.reasoningEffort`: the shared default is `medium`; effective host-specific resolution is described in [writer configuration Truth](../features/external-writer-skill-config.md). A launcher may omit or adapt an unsupported effort/model before admission, provided it records the applied recipe honestly; this cannot relax permission, capture, claim, or unknown-delivery safety.
 - `knowledgeWriter.datedSectionsToKeep`: a non-negative integer snapshotted into each finalization job; the built-in retention decision and default are owned by `bounded-truth-and-adr-evolution-governance.md`.
 
 The host-owned closeout route snapshots effective content configuration into `KnowledgeFinalizationJob.writer`. All routes share the immutable job, assignment builders, claim ownership and done protocol; native host transport and originating-report capture remain host-specific. Admission and accepted/unknown delivery identities must not migrate or replay.
@@ -38,7 +38,7 @@ Legacy `externalTruthSkill` and `externalAdrSkill` may be normalized only as bac
 - Projects can compose ordered writer capabilities without changing foreground plan workflow; adapters may use distinct launcher orchestration while preserving the shared job protocol.
 - External skills choose their governance method without inheriting built-in retention policy, while retaining the shared canonical format, evidence and edit-preservation minimum.
 - Job snapshots preserve the original assignment inputs if configuration changes; they do not authorize replay of accepted or outcome-unknown operations.
-- `model = null` keeps host defaults available; explicit model and reasoning effort remain frozen requested preferences, while the launcher records the supported applied recipe and does not invent resolved child facts.
+- An effective `model = null` keeps host defaults available; explicit model and reasoning effort remain requested preferences, while the launcher records the supported applied recipe and does not invent resolved child facts.
 - Default built-in behavior is one hidden governance assignment that reconciles Truth and ADR together.
 - Optional existing-document governance composes after either writer route rather than becoming another external-skill replacement branch.
 - Existing-document governance is audited through the job, generated assignment plan, tracked subplan, and report without a second receipt transport.

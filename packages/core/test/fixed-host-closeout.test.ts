@@ -3,7 +3,35 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { initProject, resolveProjectContext, ensureProjectProtocol, ProjectConfigRepository, claimKnowledgeFinalizationJob, readKnowledgeFinalizationJob } from "../src/index.js";
+import { initProject, resolveProjectContext, ensureProjectProtocol, ProjectConfigRepository, claimKnowledgeFinalizationJob, readKnowledgeFinalizationJob, resolveKnowledgeWriterForHost } from "../src/index.js";
+
+test("Codex upgrades legacy writer defaults and respects explicit host fields", () => {
+  const writer = { model: null, reasoningEffort: "medium" as const, externalSkills: ["writer"] };
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "codex"), {
+    ...writer, model: "gpt-6.1-terra", reasoningEffort: "high",
+  });
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "codex", { codex: { model: "custom" } }), {
+    ...writer, model: "custom", reasoningEffort: "high",
+  });
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "codex", {
+    codex: { model: null, reasoningEffort: "medium" },
+  }), writer);
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "antigravity"), {
+    ...writer, model: "Gemini Helium (High)",
+  });
+  assert.deepEqual(resolveKnowledgeWriterForHost({ ...writer, model: "flash" }, "antigravity"), {
+    ...writer, model: "flash",
+  });
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "antigravity", {
+    antigravity: { model: "pro" },
+  }), {
+    ...writer, model: "pro",
+  });
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "antigravity", {
+    antigravity: { model: null },
+  }), writer);
+  assert.deepEqual(resolveKnowledgeWriterForHost(writer, "dsh"), writer);
+});
 
 test("legacy writer policy is dropped on read and repair; new settings reject it", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "claw-policy-removal-"));

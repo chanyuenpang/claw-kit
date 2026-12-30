@@ -3,7 +3,7 @@ name: claw-knowledge-writer
 description: Isolated claw-kit knowledge finalizer that reads source-plan materials and maintains project Truth and ADR documents through an auxiliary non-capturing claw plan.
 subagent: true
 mainAgent: false
-model: inherit
+model: flash_lite
 tools:
   - read_file
   - edit_file

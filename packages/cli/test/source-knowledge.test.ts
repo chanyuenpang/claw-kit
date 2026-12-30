@@ -32,9 +32,14 @@ for (const host of ["codex", "cindy", "dsh", "antigravity"] as const) test(host 
   const dispatch = closed.knowledgeDispatch;
   assert.equal(dispatch?.schemaVersion, 2);
   assert.ok(dispatch && dispatch.schemaVersion === 2);
+  assert.equal(dispatch.model, host === "codex" ? "gpt-6.1-terra" : host === "antigravity" ? "Gemini Helium (High)" : undefined);
+  assert.equal(dispatch.reasoningEffort, host === "codex" ? "high" : "medium");
   assert.equal(dispatch.preferReuse, host === "dsh" || host === "antigravity", "DSH and Antigravity prefer reusing their native knowledge writer");
   if (host === "antigravity") {
     assert.match(dispatch.leadInstruction ?? "", /send_message/);
+    assert.match(dispatch.leadInstruction ?? "", /knowledgeDispatch\.model/);
+    assert.match(dispatch.leadInstruction ?? "", /Gemini Helium \(High\)/);
+    assert.match(dispatch.leadInstruction ?? "", /flash_lite/);
     assert.match(dispatch.leadInstruction ?? "", /Do not check whether it is busy/i);
   }
   assert.equal(dispatch.sourceSessionKey, "parent");

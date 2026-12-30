@@ -6,6 +6,7 @@ import { readJsonFile, withFileLock, writeJsonFile, writeJsonFileAtomic } from "
 import { isSourceKnowledgeHost, buildKnowledgeWriterAssignments, buildKnowledgeAssignmentTemplate, type KnowledgeWriterAssignment } from "./knowledge-assignments.js";
 import type { PlanTemplateDocument } from "./templates/plans/default.js";
 import { pickKnowledgeWriterFields } from "./effective-config.js";
+import { DEFAULT_ANTIGRAVITY_KNOWLEDGE_WRITER, DEFAULT_CODEX_KNOWLEDGE_WRITER } from "./project-defaults.js";
 import { ensureInsideDir } from "./paths.js";
 import { listTaskDirectories } from "./context.js";
 import { ensureUtf8Bom, hasUtf8BomPrefix } from "./text-encoding.js";
@@ -315,10 +316,22 @@ export function resolveKnowledgeWriterForHost(
   host?: string | null,
   byHost?: ProjectConfig["knowledgeWriterByHost"],
 ): KnowledgeWriterConfig | undefined {
-  const merged: KnowledgeWriterConfig | undefined = isIntegrationHost(host) && byHost?.[host]
-    ? { ...(writer ?? {}), ...byHost[host] }
-    : writer;
-  return pickKnowledgeWriterFields(merged);
+  const base = pickKnowledgeWriterFields(writer);
+  if (host === "codex") {
+    // Older projects persist null/medium as the shared defaults. Apply explicit
+    // host fields last so Codex can still opt into model: null or medium effort.
+    base.model ??= DEFAULT_CODEX_KNOWLEDGE_WRITER.model;
+    if (!base.reasoningEffort || base.reasoningEffort === "medium") {
+      base.reasoningEffort = DEFAULT_CODEX_KNOWLEDGE_WRITER.reasoningEffort;
+    }
+  } else if (host === "antigravity") {
+    // Older projects persist null as the shared model default. Apply explicit
+    // host fields last so Antigravity can still override or opt into model: null.
+    base.model ??= DEFAULT_ANTIGRAVITY_KNOWLEDGE_WRITER.model;
+  }
+  return isIntegrationHost(host) && byHost?.[host]
+    ? { ...base, ...pickKnowledgeWriterFields(byHost[host]) }
+    : base;
 }
 
 export function resolveKnowledgeDocUpdateSnapshot(

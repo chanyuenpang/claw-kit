@@ -36,7 +36,8 @@ Structured settings remain nested:
     "datedSectionsToKeep": 6
   },
   "knowledgeWriterByHost": {
-    "codex": { "model": null }
+    "codex": { "model": "gpt-6.1-terra", "reasoningEffort": "high" },
+    "antigravity": { "model": "Gemini Helium (High)" }
   },
   "memory": {
     "autoUpdate": true,
@@ -69,11 +70,19 @@ after the selected Truth/ADR writer assignments; it is distinct from the
 top-level `autoUpdate` version-guidance toggle.
 
 `knowledgeWriter.externalSkills` replaces the built-in writer assignment when
-non-empty. Each host owns one fixed execution flow: Codex/Cindy/DSH native finalizer, OpenCode idle capture and adapter writer, standard direct agent-memory prepare/complete. A null model uses the host default.
+non-empty. Each host owns one fixed execution flow: Codex/Cindy/DSH native finalizer, OpenCode idle capture and adapter writer, standard direct agent-memory prepare/complete.
 
 `knowledgeWriterByHost` overrides the base `knowledgeWriter` per integration
-host (`codex`, `opencode`, `cindy`, `dsh`, `standard`) with field-level
-merging; unspecified fields inherit the base writer. Content settings can differ per host while the execution flow stays fixed.
+host (`codex`, `opencode`, `cindy`, `dsh`, `antigravity`, `standard`) with field-level
+merging. The Codex finalizer defaults to `gpt-6.1-terra` with `high` effort,
+and the Antigravity finalizer defaults to `Gemini Helium (High)` (falling back
+to `flash_lite` when unavailable). For existing projects Codex treats the shared
+`null` model and `medium` effort as defaults, independently, and Antigravity
+treats a shared `null` model as its default. Set `knowledgeWriterByHost.codex.model`
+or `knowledgeWriterByHost.antigravity.model` to override the finalizer model (or
+to `null` to omit the override and let the host/agent default apply), or set
+`knowledgeWriterByHost.codex.reasoningEffort` to `medium` to request that effort
+explicitly. Other hosts keep their shared settings.
 
 `version` is the project's expected claw protocol version. `claw context`
 aligns an older project version upward and reports when the installed CLI lags

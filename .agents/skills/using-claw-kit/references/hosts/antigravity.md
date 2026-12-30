@@ -32,7 +32,7 @@ When a terminal plan returns `knowledgeDispatch`:
    - `TypeName`: `"claw-knowledge-writer"` (or `"self"` if `"claw-knowledge-writer"` is not listed in the session's available subagents)
    - `Role`: `"Knowledge Finalizer"`
    - `Prompt`: the unchanged `knowledgeDispatch.prompt` (include the `bridge` command path from `[claw host]` if needed so the worker can locate `claw-invoke.mjs` without guessing cache paths)
-   - `Model`: map `knowledgeDispatch.model` if it matches a supported `invoke_subagent` tier (`"flash_lite"`, `"flash"`, `"pro"`, `"inherit"`), otherwise omit to inherit
+   - `Model`: pass `knowledgeDispatch.model` (resolved from `knowledgeWriterByHost.antigravity.model` / `knowledgeWriter.model`, defaulting to `"Gemini Helium (High)"`) when set and listed in `invoke_subagent`'s `Model` choices; otherwise fall back to `"Gemini Helium (High)"` when listed, or `"flash_lite"` (when `knowledgeWriterByHost.antigravity.model` is explicitly `null`, omit `Model` so `claw-knowledge-writer`'s `flash_lite` default applies)
 
 After `send_message` or `invoke_subagent` confirms handoff, finish the lead response without waiting or polling.
 

@@ -17,7 +17,7 @@ export function buildSourceKnowledgeDispatch(task: Omit<SourceKnowledgeTask, "sc
   const leadInstruction = task.host === "dsh"
     ? undefined
     : task.host === "antigravity"
-      ? "Reuse the session's existing knowledge writer via send_message when one exists (otherwise start one via invoke_subagent) with the supplied prompt. Do not check whether it is busy; after accepted handoff, end the lead turn without waiting for the writer."
+      ? "Reuse the session's existing knowledge writer via send_message when one exists (otherwise start one via invoke_subagent passing Model from knowledgeDispatch.model when listed in invoke_subagent's Model choices, otherwise defaulting to \"Gemini Helium (High)\" and falling back to \"flash_lite\") with the supplied prompt. Do not check whether it is busy; after accepted handoff, end the lead turn without waiting for the writer."
       : "Start one knowledge writer with the supplied prompt. After accepted handoff, end the lead turn without waiting for the writer.";
   return { ...task, schemaVersion: 2, kind: "knowledge.finalize", preferReuse: task.host === "dsh" || task.host === "antigravity",
     ...(leadInstruction ? { leadInstruction } : {}),

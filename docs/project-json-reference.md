@@ -74,8 +74,10 @@ Together, the canonical config plus local override model gives longer-running pr
   - `externalSkills` is an ordered documentation-governance skill sequence; each custom skill receives an explicit unattended, non-interactive invocation prompt in a separate sequential assignment
   - use an empty array for claw-kit's hidden built-in consistency-aware governance contract, whose direct prompt is distinct from custom skill invocation wording
 - `knowledgeWriterByHost`
-  - optional per-host field overrides of `knowledgeWriter`, keyed by `codex`, `opencode`, `cindy`, `dsh`, or `standard`
-  - each entry merges at field level over the base writer; unspecified fields inherit the base
+  - optional per-host field overrides of `knowledgeWriter`, keyed by `codex`, `opencode`, `cindy`, `dsh`, `antigravity`, or `standard`
+  - each entry overrides the base writer one field at a time
+  - new projects set `codex.model` to `gpt-6.1-terra`, `codex.reasoningEffort` to `high`, and `antigravity.model` to `Gemini Helium (High)`
+  - for older projects Codex applies those defaults independently when the shared model is missing or `null` and when shared effort is missing or `medium`, and Antigravity applies `Gemini Helium (High)` when the shared model is missing or `null`. Explicit host fields win, including `model: null` to omit the model override (letting the host/agent default apply) and `codex.reasoningEffort: "medium"` for medium effort
   - override content settings such as model or external skills; the host execution flow is fixed
 
 ### Context and memory
@@ -109,7 +111,7 @@ Together, the canonical config plus local override model gives longer-running pr
   - when `false`, returned `workflowGuidance` suppresses `goalMode`
 - `knowledgeWriter`
   - `externalSkills`: ordered skill overrides for sequential finalizer prompts; an empty array uses `knowledge-writer` (`claw-kit:knowledge-writer` only on Codex)
-  - `model`: optional Codex model override for the asynchronous auto-doc writer; `null` uses the SDK default
+  - `model` is the shared finalizer model preference. See `knowledgeWriterByHost` for Codex defaults and overrides
   - `reasoningEffort`: writer reasoning depth; one of `minimal`, `low`, `medium`, `high`, or `xhigh`
   - `datedSectionsToKeep`: maximum complete dated evolution sections retained in each Truth or ADR document changed by the built-in writer; default `6`
 
@@ -159,6 +161,9 @@ Older nested inputs should be rewritten into the flat fields above during protoc
     "model": null,
     "reasoningEffort": "medium",
     "datedSectionsToKeep": 6
+  },
+  "knowledgeWriterByHost": {
+    "codex": { "model": "gpt-6.1-terra", "reasoningEffort": "high" }
   },
   "gitnexus": false
 }

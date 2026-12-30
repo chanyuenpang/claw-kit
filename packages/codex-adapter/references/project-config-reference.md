@@ -72,10 +72,11 @@ When memory embedding or GitNexus is enabled, `claw context` adds optional `sear
   - enables GitNexus-related closeout behavior
 - `goalMode`
   - Codex keeps native Goal mode off regardless of this shared setting.
-- `knowledgeWriter.model`
-  - optional Codex SDK model override; `null` uses the SDK default
-- `knowledgeWriter.reasoningEffort`
-  - one of `minimal`, `low`, `medium`, `high`, or `xhigh`
+- `knowledgeWriterByHost.codex.model`
+  - defaults to `gpt-6.1-terra` for the knowledge finalizer. Set this field to `null` to let Codex select the model.
+- `knowledgeWriterByHost.codex.reasoningEffort`
+  - defaults to `high`. Use `minimal`, `low`, `medium`, `high`, or `xhigh` to override it.
+- Existing projects with the shared defaults of `null` and `medium` get the same Codex defaults without a config rewrite.
 
 ## Practical guidance
 

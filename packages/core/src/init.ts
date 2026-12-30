@@ -8,6 +8,8 @@ import { previewProjectConfig, resolveProjectContext } from "./context.js";
 import { withFileLock, writeJsonFileAtomic } from "./io.js";
 import { findProjectRoot, normalizeTaskName } from "./paths.js";
 import {
+  DEFAULT_ANTIGRAVITY_KNOWLEDGE_WRITER,
+  DEFAULT_CODEX_KNOWLEDGE_WRITER,
   DEFAULT_KNOWLEDGE_DATED_SECTIONS_TO_KEEP,
   DEFAULT_MAX_TASKS_TO_KEEP,
 } from "./project-defaults.js";
@@ -72,6 +74,10 @@ export function buildDefaultProjectConfig(input: InitProjectInput): ProjectConfi
       model: null,
       reasoningEffort: "medium",
       datedSectionsToKeep: DEFAULT_KNOWLEDGE_DATED_SECTIONS_TO_KEEP,
+    },
+    knowledgeWriterByHost: {
+      codex: { ...DEFAULT_CODEX_KNOWLEDGE_WRITER },
+      antigravity: { ...DEFAULT_ANTIGRAVITY_KNOWLEDGE_WRITER },
     },
     externalPlanningSkill: normalizeOptionalSkill(input.externalPlanningSkill),
     defaultPlanTemplate: null,

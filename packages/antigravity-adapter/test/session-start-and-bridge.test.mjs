@@ -66,6 +66,9 @@ test("SessionStart, claw-invoke bridge, active recovery, and source knowledge ma
     assert.match(startText, /\[claw host\]\nplatform: antigravity/);
     assert.match(startText, /claw-invoke\.mjs/);
     assert.match(startText, /using-claw-kit/);
+    assert.match(startText, /knowledgeDispatch\.model/);
+    assert.match(startText, /Gemini Helium \(High\)/);
+    assert.match(startText, /flash_lite/);
     assert.doesNotMatch(startText, /Claw workflow snapshot is recovered/);
 
     const collectorFile = path.join(projectDir, ".claw", "runtime", "report-collectors", "antigravity.json");
@@ -126,8 +129,12 @@ test("SessionStart, claw-invoke bridge, active recovery, and source knowledge ma
     const closed = JSON.parse(planDoneRes.stdout);
     assert.equal(closed.knowledgeDispatch?.schemaVersion, 2);
     assert.equal(closed.knowledgeDispatch?.host, "antigravity");
+    assert.equal(closed.knowledgeDispatch?.model, "Gemini Helium (High)");
     assert.equal(closed.knowledgeDispatch?.preferReuse, true);
     assert.match(closed.knowledgeDispatch?.leadInstruction ?? "", /send_message/);
+    assert.match(closed.knowledgeDispatch?.leadInstruction ?? "", /knowledgeDispatch\.model/);
+    assert.match(closed.knowledgeDispatch?.leadInstruction ?? "", /Gemini Helium \(High\)/);
+    assert.match(closed.knowledgeDispatch?.leadInstruction ?? "", /flash_lite/);
     assert.match(closed.knowledgeDispatch?.leadInstruction ?? "", /Do not check whether it is busy/i);
     assert.equal(closed.knowledgeDispatch?.sourceSessionKey, parentSession);
     assert.match(closed.knowledgeDispatch?.prompt ?? "", /claw-invoke\.mjs/);
@@ -204,6 +211,12 @@ test("SessionStart, claw-invoke bridge, active recovery, and source knowledge ma
       JSON.stringify({ step_index: 2, source: "USER_EXPLICIT", type: "USER_INPUT", created_at: new Date(Date.now() - 500).toISOString(), content: "<USER_REQUEST>\nSecond plan user instruction\n</USER_REQUEST>" }),
       JSON.stringify({ step_index: 3, source: "MODEL", type: "PLANNER_RESPONSE", created_at: new Date(Date.now() - 100).toISOString(), content: "Second plan assistant reply." }),
     ].join("\n") + "\n", "utf8");
+    // Override Antigravity finalizer model via personal project-override.json and verify pass-through.
+    fs.writeFileSync(
+      path.join(projectDir, ".claw", "project-override.json"),
+      JSON.stringify({ knowledgeWriterByHost: { antigravity: { model: "pro" } } }, null, 2),
+      "utf8",
+    );
     const closed2Res = runBridge(["plan", "done", "--retrospective", "Completed second plan."], {
       cwd: projectDir,
       env: { ...baseEnv, ANTIGRAVITY_CONVERSATION_ID: parentSession },
@@ -211,6 +224,7 @@ test("SessionStart, claw-invoke bridge, active recovery, and source knowledge ma
     assert.equal(closed2Res.status, 0, closed2Res.stderr);
     const closed2 = JSON.parse(closed2Res.stdout);
     assert.equal(closed2.knowledgeDispatch?.preferReuse, true);
+    assert.equal(closed2.knowledgeDispatch?.model, "pro");
 
     // Run writer knowledge materials with an isolated appDataDir that has NO access to parentSession's brain/ logs.
     const isolatedWriterAppData = path.join(tempRoot, "writer-app-data");
@@ -273,9 +287,10 @@ test("SessionStart fails open with host identity when claw CLI is missing", () =
   }
 });
 
-test("claw-knowledge-writer agent explicitly declares shell and file-edit tools", () => {
+test("claw-knowledge-writer agent explicitly declares shell and file-edit tools and flash_lite fallback model", () => {
   const agentDoc = fs.readFileSync(path.join(adapterRoot, "agents", "claw-knowledge-writer.md"), "utf8");
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(agentDoc)?.[1] ?? "";
+  assert.match(frontmatter, /^model:\s*flash_lite\b/m, "claw-knowledge-writer.md must default frontmatter model to flash_lite");
   for (const tool of ["read_file", "edit_file", "write_file", "run_command"]) {
     assert.match(frontmatter, new RegExp(`-\\s+${tool}\\b`), `claw-knowledge-writer.md must grant ${tool}`);
   }
