@@ -1,4 +1,4 @@
-﻿# ADR: Release 0.1.18 publish and install protocol
+# ADR: Release 0.1.18 publish and install protocol
 
 ## Status
 
@@ -53,7 +53,7 @@ The repository also needs one maintainer entry that can execute the accepted rel
 - when adapter skills change, plugin cache verification should inspect both the manifest version and the expected skill files; `0.1.48` specifically required `skills/config/SKILL.md` to be present in the local Codex cache
 - 如果 release round 同时包含 Codex workflow contract 变更，closeout 应把这些长期规则一并沉淀到 canonical truth；`0.1.39` 的新增规则是 researcher dispatch 前不要由 host 内联读取 search skill，且依赖 research 结果的主流程必须等待 `researcher` 返回
 - `release-next-version-and-refresh-local-installs` 这轮把 release baseline 明确卡在 `0.1.51`，因此 `0.1.52` 的版本 bump 必须覆盖 root/package-lock metadata、`@veewo/claw-core`、`@veewo/claw`、Codex/OpenClaw/OpenCode adapter package versions、CLI/OpenClaw dependency pins on `@veewo/claw-core`，以及 `packages/codex-adapter/.codex-plugin/plugin.json` 的 `0.1.52+codex.20260624215321` 版本；发布后仍要验证 `npm test`、`npm run check`、`npm pack --dry-run`、`claw --version`、`npm list -g @veewo/claw --depth=0` 和本地 Codex plugin cache 的实际刷新结果
-- `0.1.58` 的 auto-update 特例是 release / update 分离的历史前身；从 `0.1.86` 起，本地 CLI 与 plugin refresh 一般性地属于发布后的独立用户端 workflow。唯一已明确的 artifact-scoped delivery exception is an authorized DSH release whose scope includes installing the exact published adapter version into a known profile; this still does not include Host restart or runtime activation. Release itself must complete GitHub source/tag, current npm package set publish, registry verification, committed Codex payload, and clean-worktree convergence.
+- `0.1.58` 的 auto-update 特例是 release / update 分离的历史前身；从 `0.1.86` 起，本地 CLI 与 plugin refresh 一般性地属于发布后的独立用户端 workflow。每次 release 只完成本次明确授权 artifact family 的发布合同：CLI/Core 要求 accepted npm upload receipts、GitHub source/tag/Release 与 clean-worktree convergence；不以发布后 registry metadata/download 核验或已安装 CLI/plugin 为通用门禁，也不要求未选中的 Codex payload。平台包遵守其各自 artifact-specific workflow；若另有明确授权的已发布版本 profile 安装，它仍不包含 Host restart 或 runtime activation。
 - 发布完成后删除本机临时 `npm token` 配置
 
 ## Alternatives
@@ -72,10 +72,10 @@ The repository also needs one maintainer entry that can execute the accepted rel
 - npm registry 的短暂传播延迟被正式纳入 closeout 协议，因此“publish 已成功但第一次本地安装仍拿到旧版本”不再会被误判成 release 回滚或安装脚本损坏
 - Ambiguous transport failures no longer authorize blind publication retries; observing external state first prevents duplicate tags, Releases, or package writes while preserving a recoverable retry when nothing landed.
 - 安装烟测成为独立 `update` closeout 的必选项，避免 registry 成功被误写为操作者机器已经采用新版本
-- canonical release gate 固定验证 committed Codex marketplace payload 与隔离 template smoke；完整 plugin bundle tests 和两个 npm 包的 dry-run 由本轮具体风险决定是否追加
+- CLI-only `verify:release` / `publish:release` 只验证 Core 与 CLI；committed Codex marketplace payload 和 cross-artifact/template consistency 仅在明确授权的 batch scope 中由 `verify:batch-release` / `publish:batch-release` 检查。完整 plugin bundle tests 与 npm tarball dry-run 按本轮具体风险决定是否追加
 - Template compatibility now advances as one release surface: source templates are updated once before materialization, while the release gate remains side-effect free and exposes exact stale owners for correction.
 - The temporary workspace CLI link breaks a release-development bootstrap cycle without weakening the published-source boundary: it is reversible, version-scoped, and must be replaced by the registry install before the machine is treated as updated.
-- release 与本机 update 形成有序的两个完成边界：release 证明 GitHub、npm 与 committed Codex payload 可交付；随后 `claw-kit:update` 证明操作者机器的 CLI、official identity、source/cache 与新任务 loaded locator 已采用该发布
+- release 与本机 update 形成有序的两个完成边界：release 只证明本次明确授权 artifact family 已按其 family-specific contract 交付；CLI/Core 由 accepted npm receipts、GitHub source/tag/Release、冻结原件检查与 clean main 收口，不要求未选中的 Codex payload。随后独立 `claw-kit:update` 才证明操作者机器的 CLI、official identity、source/cache 与新任务 loaded locator 已采用相应发布
 - repository-local `release-claw-kit` 为 claw-kit 维护者提供一个可重复入口，同时通过任务边界而不是合并验收条件来串联 release 与 update；插件用户不会看到该项目私有发布能力，其他仓库也不会继承 claw-kit 的 direct-main、npm 与 GitHub Release 规则。
 - active identity 与 source/cache 一致性只在 update 完成态中作为安装证据，避免把本机缓存状态误写成 registry/GitHub release 的必要条件
 - ref resolution 与 cache activation 分别固定 source immutability 和 local atomicity：前者避免同一次安装跨越两个 `main` revision，后者保证失败后仍保留上一份完整 cache。

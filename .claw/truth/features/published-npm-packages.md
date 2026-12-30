@@ -1,10 +1,10 @@
-﻿# Published npm Packages
+# Published npm Packages
 
 <!-- state: current -->
 ## 当前行为
 
 - `claw-kit` 发布两个 npm 包：`@veewo/claw-core` 提供核心 `.claw` harness 语义，`@veewo/claw` 提供 CLI 并精确依赖同版本的 Core。原 `@veewo/claw-client` 已随本地 session daemon 删除。
-- 截至 2026-09-30，`@veewo/claw-core`、`@veewo/claw-client` 与 `@veewo/claw` 均已发布 npm `0.2.41`（`latest`），完成三份真实 tarball 获取（当时发布面仍包含 Client）；`v0.2.41` GitHub Release 的不可变标签指向提交 `d7c78c9`。这只证明发布完成，不代表本机全局 CLI 或插件已刷新。`0.2.40` 仍仅为独立的 GitHub source checkpoint，未作为 npm 版本发布。
+- 截至 2026-12-29，当前 CLI/Core 发布版本为 `@veewo/claw-core@0.2.82` 与 `@veewo/claw@0.2.82`，CLI 精确依赖同版 Core。该次 release 的具体冻结来源、授权豁免、npm accepted 回执、GitHub tag/release 和安装核验保留在本节演进记录；一般发布与独立 update 的完成边界仍由本节当前规则及 release protocol ADR 拥有。
 - CLI release version bump 覆盖 root、lockfile、Core、CLI、各 adapter baseline、内部 `@veewo/claw-core` 依赖和 Codex plugin manifest。`TEMPLATE_DRIVER_VERSION` 是全部内置 `TEMPLATE.json` 与 built-in default template 的版本权威；Codex knowledge-capture runtime 的 CLI 版本跟随 root package。
 - 模板版本维护顺序固定为 `npm run sync:template-versions`、`npm run sync:shared-skills`、`npm run check:template-versions`。`npm run check:template-versions` 是所有内置模板的独立只读发布门禁；`verify:batch-release` 才额外检查模板与平台产物，CLI-only 的 `verify:release` / `publish:release` 不替代此门禁，也不隐式修复模板。
 - owner 直接从 `main` 交付。发布前提交有价值内容，要求干净本地 `main` 位于冻结候选源提交且无远端分歧；上传成功后完成源码推送，最终 `main == origin/main` 且 `git status --porcelain` 为空；不得用 stash、临时分支或 PR 绕过门禁。
@@ -44,6 +44,13 @@
 <!-- state: history -->
 ## 演进记录
 
+<!-- dated: 2026-12-29 -->
+### CLI/Core 0.2.82 release completed from the frozen candidate
+
+- 只选 CLI artifact family；冻结候选 `2026-12-29T06-06-45-613Z-afef9511` 的版本为 `0.2.82`，source revision 为 `a78a6a64d5f76ebc45c98e5859c71a7c6a2c6373`，候选哈希为 `670aed06c5ca76e599b0d889bd684c2783884e47ea25698a81bf9cd4fe717d63`。Core 与 CLI tarball 的本地清单哈希分别为 `e0da81d582246470e6091779dd9480649c7cdf2914d33ec7dbb87d583accd7f7` 与 `6dfb9dd15ce2a450791420a16a928f6f379690e5fd393fac646a9d8e253272b5`。
+- Owner 明确为该候选和两个 npm 坐标授权试用豁免；这不是七日 trial 完成记录。`@veewo/claw-core@0.2.82` 与 `@veewo/claw@0.2.82` 的候选 promotion receipt 均为 `accepted`，之后才推送源码并创建 GitHub Release `v0.2.82`。完成记录核验标签、release、本地与远端 `main` 指向上述 source revision，工作区干净。
+- 该 closeout 还单独安装并确认全局 CLI 与其实际加载的 Core 都为 `0.2.82`；这是本次用户要求下的安装结果，不改变 release 不普遍要求本机 refresh 的协议边界。此次 CLI/Core 测试记录为 Core 331 项通过，CLI 313 项通过、12 项跳过；没有发布任何平台插件或重启宿主。
+
 <!-- dated: 2026-11-03 -->
 ### Client package removed; publish surface returns to Core and CLI
 
@@ -70,15 +77,3 @@ The authorized release work closed at the user's request after the Core `0.2.65`
 
 - `@veewo/claw-core`、`@veewo/claw-client` 与 `@veewo/claw` `0.2.32` 已从主仓提交 `ca5ceaa` 发布；公开 npm 安装、CLI 执行、`v0.2.32` 与 GitHub Release 均已核验。
 - Codex `0.2.32.0` 已以无 ZIP 附件的 `vcodex-0.2.32.0` GitHub Release 发布。DSH `0.2.32.0` 已以 immutable `vdsh-0.2.32.0` source tag 和 npm `@veewo/dsh-claw-kit@0.2.32-rc.0` 发布；本轮没有刷新本机全局 CLI、Codex installation 或 DSH profile。
-
-<!-- dated: 2026-08-28 -->
-### 0.2.31 CLI/Core/Client 与独立 Codex 发布完成态
-
-- `@veewo/claw-core`、`@veewo/claw-client` 与 `@veewo/claw` `0.2.31` 已从主仓 `d4e7868` 发布；focused verification、package smoke、registry retrieval、`v0.2.31` 和 GitHub Release 均已核验。
-- Codex `0.2.31.1` 已以独立 `vcodex-0.2.31.1` GitHub Release 发布。DSH 的 `vdsh-0.2.31.0` source tag 已推送，但 npm 仅为 `0.2.31-rc.0`，不应将其表述为正式 npm 发布；Cindy 的源码 gitlink 已纳入本轮主仓提交但未发布 Cindy artifact。
-
-<!-- dated: 2026-08-24 -->
-### 0.2.27 CLI 与官方 Codex plugin 用户端刷新
-
-- 全局 `@veewo/claw` 已刷新到 `0.2.27`，官方 `claw-kit@claw-kit` Codex plugin 已刷新到 `0.2.27.0`。
-- 刷新使用 `chanyuenpang/claw-kit` GitHub marketplace，且本地开发 identity 已清除；该记录是用户端 update 完成证据，不改变 npm 与 marketplace artifact 各自的发布边界。

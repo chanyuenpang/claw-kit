@@ -1,4 +1,4 @@
-﻿# ADR: Publish the claw CLI and Core npm packages
+# ADR: Publish the claw CLI and Core npm packages
 
 ## Status
 
@@ -16,7 +16,7 @@ Accepted
 - 运行时依赖以 `@veewo/claw-core` 作为独立发布包名
 - 发布顺序必须是 `@veewo/claw-core`，然后 `@veewo/claw`
 - CLI 必须精确依赖同版本的 Core
-- 发布前以本地 `build`、`test` 和 `npm pack --dry-run` 验证包内容
+- Core 与 CLI 必须在正式发布前各自准备、验证并冻结为精确发布包；promotion 按 Core → CLI 顺序消费这些冻结原件，不在 promotion 阶段重建或重新打包。检查范围由 release protocol ADR 统一定义
 
 本文拥有两个 npm 包的身份、依赖关系与发布顺序。`0.1.62` 起使用 `npm run verify:release` / `npm run publish:release` 的来源闸门、direct-`main` 交付、clean-worktree、push-before-publish、版本对齐及 Codex bundle 完整性规则，由 `.claw/truth/adr/release-0-1-18-publish-and-install-protocol.md` 统一拥有；本文只消费该协议，不重复定义它。
 
